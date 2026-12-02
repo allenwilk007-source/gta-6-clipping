@@ -7,6 +7,8 @@
 //
 //   * one of your channels — like a channel automation, it clips the channels
 //     you added and nothing else
+//   * popular — when no channel list narrows it, only channels with a big live
+//     audience (Twitch) or a big following (Kick) are cut
 //   * a VOD and a position in it — without both there is nothing to cut
 //   * any state — it used to be early or fresh only, on the reasoning that a
 //     moment several people have clipped is already on everyone's feed. That
@@ -81,6 +83,8 @@ export function autoclipConfig(source = process.env) {
     settleSeconds: num(source.AUTOCLIP_SETTLE_SECONDS, 30),
     maxAgeMinutes: num(source.AUTOCLIP_MAX_AGE_MINUTES, 20),
     kickMaxAgeHours: num(source.KICK_MAX_AGE_HOURS, 36),
+    minViewers: num(source.POPULAR_MIN_VIEWERS, config.popularMinViewers),
+    minKickFollowers: num(source.POPULAR_MIN_KICK_FOLLOWERS, config.popularMinKickFollowers),
     dedupeSeconds: num(source.AUTOCLIP_DEDUPE_SECONDS, 45),
     pre: config.clipPre,
     post: config.clipPost,
@@ -169,6 +173,22 @@ const vodKey = (id) => String(id || '').replace(/^v/, '');
 const who = (name) => String(name || '').toLowerCase();
 
 /**
+ * Whether a moment is from somebody big enough to clip unasked.
+ *
+ * Twitch is judged on who is watching live, which is known for every channel
+ * the feed can see. Kick is judged on followers, because its clip list says
+ * nothing about a live audience. A size that is not known counts as too small:
+ * the rule is "only very popular people", and a channel nobody can vouch for
+ * is not that.
+ */
+export function popularEnough(moment, cfg) {
+  if (moment?.platform === 'kick') {
+    return !(cfg.minKickFollowers > 0) || Number(moment.followers) >= cfg.minKickFollowers;
+  }
+  return !(cfg.minViewers > 0) || Number(moment?.viewers) >= cfg.minViewers;
+}
+
+/**
  * Which moments to cut this poll. Pure, so every rule above is tested.
  *
  * `cuts` is what has already been cut: [{momentId, vodId, offsetSeconds,
@@ -210,6 +230,9 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
     const capFull = takenRecently.length >= cfg.perHour;
 
     if (channels.size && !channels.has(momentLogin(moment))) skip('not-automated');
+    // With no list, anybody on the site can turn up here, so only the big
+    // ones are taken. A listed channel was chosen by name and is not asked.
+    else if (!channels.size && !popularEnough(moment, cfg)) skip('not-popular');
     // Before the game rules: a channel with no recording has no chapters
     // either, and counting that as an unreadable game made a quiet stretch of
     // subscriber-only channels look like a broken collector. "unknown-game"

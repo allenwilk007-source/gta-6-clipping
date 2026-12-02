@@ -73,6 +73,24 @@ export async function fetchKickClips({ time = 'day', pages = 3, fetchImpl = fetc
 }
 
 /**
+ * How many people follow a Kick channel, or null if Kick will not say.
+ *
+ * The clip list carries views but nothing about the channel, and views alone
+ * can mislead: the day this was written a channel with nine followers had two
+ * clips of twenty thousand views each on the weekly list.
+ */
+export async function fetchKickFollowers(slug, { fetchImpl = fetch } = {}) {
+  if (!SLUG.test(String(slug || ''))) return null;
+  const res = await fetchImpl(`https://kick.com/api/v2/channels/${String(slug).toLowerCase()}`, {
+    headers: { accept: 'application/json', 'user-agent': USER_AGENT },
+  });
+  if (!res.ok) return null;
+  const body = await res.json();
+  const count = Number(body?.followers_count ?? body?.followersCount);
+  return Number.isFinite(count) ? count : null;
+}
+
+/**
  * Kick's clips in the shape of Twitch's, so one clustering and one ranking
  * serve both — with the ones this tool should not or cannot use set aside and
  * counted by reason, so the log can say what the filter did rather than only
@@ -167,6 +185,7 @@ export function finishKickMoment(moment, clipsById, { post = 5 } = {}) {
     // clip does, which is where the clipper pressed the button.
     offsetSeconds: 0,
     reactionOffsetSeconds: Math.max(0, Math.round(length - post)),
+    followers: Number.isFinite(best.followers) ? best.followers : null,
     title: best.title || moment.title || '',
     thumbnail: best.thumbnail_url || moment.thumbnail || null,
     exampleClipUrl: best.url,

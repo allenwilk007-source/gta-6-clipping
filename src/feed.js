@@ -1,5 +1,5 @@
 import { config, everyGame } from './config.js';
-import { fetchKickClips, finishKickMoment, sortKickClips } from './kick.js';
+import { fetchKickClips, fetchKickFollowers, finishKickMoment, sortKickClips } from './kick.js';
 import { ChatWatcher } from './chat.js';
 import {
   chatCandidateMoments,
@@ -81,6 +81,9 @@ export class Feed {
     this.kickClips = [];
     this.kickError = null;
     this.fetchKick = fetchKickClips;
+    this.fetchKickFollowers = fetchKickFollowers;
+    // slug -> { followers, at }: a channel's size changes slowly.
+    this.kickFollowers = new Map();
     this.gameNamesById = new Map();
     this.moments = [];
     this.streams = new Map();
@@ -388,6 +391,21 @@ export class Feed {
       const raw = await this.fetchKick({ time: config.kickTime, pages: config.kickPages });
       const sorted = sortKickClips(raw, { minViews: config.kickMinViews, allowMature: config.kickMature });
       this.kickClips = sorted.usable;
+      // Each channel's size, asked once a day. A lookup that fails leaves the
+      // size unknown, and an unknown size is not a popular channel.
+      for (const clip of this.kickClips) {
+        const known = this.kickFollowers.get(clip.kick_slug);
+        if (!known || Date.now() - known.at > 24 * 3600_000) {
+          let followers = null;
+          try {
+            followers = await this.fetchKickFollowers(clip.kick_slug);
+          } catch {
+            followers = known?.followers ?? null;
+          }
+          this.kickFollowers.set(clip.kick_slug, { followers, at: Date.now() });
+        }
+        clip.followers = this.kickFollowers.get(clip.kick_slug)?.followers ?? null;
+      }
       if (this.kickError) this.log('kick: reading the most-watched list again');
       this.kickError = null;
       // Said only when it changes: the list moves slowly, and the same line

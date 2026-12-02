@@ -45,6 +45,7 @@ describe('the collector with every game on', () => {
     reactionOffsetSeconds: 1030,
     state: 'fresh',
     opportunity: 5,
+    viewers: 50_000,
     source: 'clips',
     firstClipAt: new Date(NOW - 120_000).toISOString(),
     ...over,

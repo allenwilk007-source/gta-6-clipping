@@ -162,6 +162,13 @@ export const config = {
   // whole site, plus the channels on the automation list wherever they rank.
   // Each one costs a request a poll; 60 a minute is a small part of the 800
   // Twitch allows.
+  // Only very popular streamers. A moment from a channel nobody chose by name
+  // is cut only if the channel is big: this many people watching live on
+  // Twitch, or this many followers on Kick (Kick's clip list does not say who
+  // is live). A channel on the automation list is exempt — it was chosen.
+  // 0 turns either off.
+  popularMinViewers: num(process.env.POPULAR_MIN_VIEWERS, 5000),
+  popularMinKickFollowers: num(process.env.POPULAR_MIN_KICK_FOLLOWERS, 100000),
   // Kick, as a second source (see kick.js). Off unless asked for: it is one
   // more site this program talks to, and PRIVACY.md lists each of those.
   kick: String(process.env.KICK || '').toLowerCase() === 'on',

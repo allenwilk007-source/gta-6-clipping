@@ -96,8 +96,10 @@ describe('which Kick clips are used', () => {
 });
 
 /** Kick clips taken the whole way to scored, finished moments. */
-function moments(raw, { chatSpikes = new Map() } = {}) {
+function moments(raw, { chatSpikes = new Map(), followers = 500_000 } = {}) {
   const clips = asClips(raw);
+  // What the feed adds after asking Kick how big each channel is.
+  for (const clip of clips) clip.followers = followers;
   const byId = new Map(clips.map((c) => [c.id, c]));
   const scored = scoreMoments(clusterClips(clips, { gapSeconds: 30 }), { now: NOW, chatSpikes });
   for (const m of scored) finishKickMoment(m, byId, { post: 5 });
@@ -166,7 +168,7 @@ describe('the collector and a Kick moment', () => {
     const fiveHours = moments([kick()]);
     assert.equal(selectForAutoclip(fiveHours, { now: NOW, cfg }).picks.length, 1);
     // The same age on Twitch is long past the point of being first.
-    const twitch = [{ ...fiveHours[0], id: 't', platform: undefined, vodId: '123', broadcasterId: '1' }];
+    const twitch = [{ ...fiveHours[0], id: 't', platform: undefined, vodId: '123', broadcasterId: '1', viewers: 50_000 }];
     assert.equal(selectForAutoclip(twitch, { now: NOW, cfg }).skipped.stale, 1);
   });
 
@@ -185,6 +187,28 @@ describe('the collector and a Kick moment', () => {
     const [m] = moments([kick()]);
     assert.equal(selectForAutoclip([m], { now: NOW, cfg: { ...cfg, channels: ['nickeh30'] } }).skipped['not-automated'], 1);
     assert.equal(selectForAutoclip([m], { now: NOW, cfg: { ...cfg, channels: ['gmhikaru'] } }).picks.length, 1);
+  });
+
+  test('only a channel with a big following is cut unasked', () => {
+    const big = moments([kick()], { followers: 229_596 });
+    const small = moments([kick()], { followers: 22_674 });
+    const unknown = moments([kick()], { followers: null });
+    assert.equal(selectForAutoclip(big, { now: NOW, cfg }).picks.length, 1);
+    assert.equal(selectForAutoclip(small, { now: NOW, cfg }).skipped['not-popular'], 1);
+    // Nine followers and twenty thousand views was a real row on Kick's list.
+    assert.equal(selectForAutoclip(moments([kick()], { followers: 9 }), { now: NOW, cfg }).skipped['not-popular'], 1);
+    assert.equal(selectForAutoclip(unknown, { now: NOW, cfg }).skipped['not-popular'], 1, 'a size nobody can vouch for is not popular');
+  });
+
+  test('a channel put on the list by name is cut whatever its size', () => {
+    const small = moments([kick()], { followers: 12 });
+    assert.equal(selectForAutoclip(small, { now: NOW, cfg: { ...cfg, channels: ['gmhikaru'] } }).picks.length, 1);
+  });
+
+  test('the floor can be moved, or taken away', () => {
+    const small = moments([kick()], { followers: 22_674 });
+    assert.equal(selectForAutoclip(small, { now: NOW, cfg: { ...cfg, minKickFollowers: 20_000 } }).picks.length, 1);
+    assert.equal(selectForAutoclip(small, { now: NOW, cfg: { ...cfg, minKickFollowers: 0 } }).picks.length, 1);
   });
 
   test('its clip views are kept, so the uploader can rank it like any other', () => {

@@ -33,6 +33,7 @@ const moment = (over = {}) => ({
   reactionOffsetSeconds: 1030,
   state: 'fresh',
   opportunity: 5,
+  viewers: 50_000,
   source: 'clips',
   title: 'he drove off the pier',
   firstClipAt: new Date(NOW - 120_000).toISOString(),
@@ -116,6 +117,33 @@ test('with no views to tell them apart, opportunity still decides the order', ()
     { maxPerPoll: 1 },
   );
   assert.deepEqual(picks.map((m) => m.id), ['high']);
+});
+
+test('with no channel list, only a streamer with a big live audience is cut', () => {
+  const { picks, skipped } = select(
+    [
+      moment({ id: 'big', vodId: 'v1', broadcaster: 'a', viewers: 73_806 }),
+      moment({ id: 'small', vodId: 'v2', broadcaster: 'b', viewers: 412 }),
+      // Not live in anything the feed can see: nobody can say how big.
+      moment({ id: 'unknown', vodId: 'v3', broadcaster: 'c', viewers: null }),
+    ],
+    [],
+    { maxPerPoll: 5 },
+  );
+  assert.deepEqual(picks.map((m) => m.id), ['big']);
+  assert.equal(skipped['not-popular'], 2);
+});
+
+test('a channel on the list is cut at any size: it was chosen by name', () => {
+  const { picks } = select([moment({ id: 'small', broadcaster: 'tinychannel', viewers: 40 })], [], { channels: ['tinychannel'] });
+  assert.deepEqual(picks.map((m) => m.id), ['small']);
+});
+
+test('POPULAR_MIN_VIEWERS moves the floor, and 0 removes it', () => {
+  const small = [moment({ id: 'small', viewers: 412 })];
+  assert.equal(select(small, [], { minViewers: autoclipConfig({ POPULAR_MIN_VIEWERS: '400' }).minViewers }).picks.length, 1);
+  assert.equal(select(small, [], { minViewers: 0 }).picks.length, 1);
+  assert.equal(autoclipConfig({}).minViewers, 5000);
 });
 
 test('a moment needs a VOD and a position in it', () => {
