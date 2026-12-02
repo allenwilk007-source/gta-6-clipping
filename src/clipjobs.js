@@ -24,6 +24,7 @@
 //   render   the short itself, which checks its own output before it can
 //            reach the ready folder
 
+import { spokenVerdict } from './decency.js';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { basename, extname, join, relative } from 'node:path';
@@ -218,6 +219,20 @@ async function review(job, result, settings) {
   }
 
   verdict.weak = verdict.score < FLOOR_SCORE;
+
+  // A Kick cut is also judged on what was said in it (decency.js). A cut that
+  // fails is marked weak, which is the mark the uploader already refuses, and
+  // the reason is put first so the panel says why and not only "weak".
+  if (job.short.moment?.platform === 'kick') {
+    const spoken = spokenVerdict(analysis.words, { seconds: length });
+    verdict.spoken = { ok: spoken.ok, heard: spoken.heard, swears: spoken.swears };
+    if (!spoken.ok) {
+      verdict.weak = true;
+      verdict.reasons = [`not fit to post — ${spoken.why}`, ...(verdict.reasons || [])];
+    } else if (!spoken.heard) {
+      verdict.reasons = [...(verdict.reasons || []), 'no transcript, so what was said was not checked'];
+    }
+  }
   return { cut, analysis, verdict };
 }
 

@@ -23,17 +23,14 @@
 // is read with plain requests at a few an hour. If Kick changes or closes it,
 // this source goes quiet and says so; nothing here tries to get round that.
 
+import { ADULT_CATEGORIES, clipVerdict } from './decency.js';
+
 const FEED = 'https://kick.com/api/v2/clips';
 
 // TERMS.md: the tool identifies itself by name when it asks a site for a
 // page, and never passes automated access off as a person's. Kick answers
 // this the same as it answers a browser.
 export const USER_AGENT = 'saturation-feed/1.0 (+https://github.com/allenwilk007-source/gta-6-clipping)';
-
-// Gambling streams are where paid clipping pays most and where the accounts
-// that post them are banned most. They are also not something to push at an
-// audience that did not ask. Skipped unless the operator says otherwise.
-export const DEFAULT_SKIPPED_CATEGORIES = /slots|casino|gambl|poker|betting|roulette|blackjack/i;
 
 const SLUG = /^[a-z0-9_-]{1,60}$/i;
 const CLIP_ID = /^clip_[A-Za-z0-9]{10,40}$/;
@@ -77,26 +74,45 @@ export async function fetchKickClips({ time = 'day', pages = 3, fetchImpl = fetc
 
 /**
  * Kick's clips in the shape of Twitch's, so one clustering and one ranking
- * serve both. Clips this tool should not or cannot use are dropped here:
+ * serve both — with the ones this tool should not or cannot use set aside and
+ * counted by reason, so the log can say what the filter did rather than only
+ * how much was left:
  *
  *   * under `minViews` — the list is "most-watched", and its tail is not;
- *   * a category on the skip list;
+ *   * not fit to repost, on what Kick and the clipper wrote (decency.js);
  *   * no public page to cut from and link to.
  *
  * `video_id` and `vod_offset` are left empty on purpose: a Kick clip has no
  * position in a recording, and saying 0 would file every one of a channel's
  * clips at the same second of the same stream.
  */
-export function asClips(kickClips, { minViews = 2000, skip = DEFAULT_SKIPPED_CATEGORIES } = {}) {
-  const out = [];
+export function sortKickClips(kickClips, { minViews = 2000, allowMature = false, skip = ADULT_CATEGORIES } = {}) {
+  const usable = [];
+  const dropped = {};
+  const drop = (reason) => {
+    dropped[reason] = (dropped[reason] || 0) + 1;
+  };
   for (const clip of kickClips || []) {
     const slug = clip?.channel?.slug;
     const url = kickClipUrl(slug, clip?.id);
     const views = Number(clip?.view_count ?? clip?.views) || 0;
     const category = String(clip?.category?.name || '').trim();
-    if (!url || clip?.privacy === 'private' || views < minViews) continue;
-    if (skip && category && skip.test(category)) continue;
-    out.push({
+    if (!url || clip?.privacy === 'private') {
+      drop('no public page');
+      continue;
+    }
+    if (views < minViews) {
+      drop(`under ${minViews} views`);
+      continue;
+    }
+    const verdict = clipVerdict(clip, { allowMature, skipCategories: skip });
+    if (!verdict.ok) {
+      // The category's own name is left out of the tally, or every category
+      // would be its own line.
+      drop(verdict.why.replace(/ "[^"]*"/, ''));
+      continue;
+    }
+    usable.push({
       id: clip.id,
       platform: 'kick',
       // Prefixed, so a Kick channel and a Twitch one can never be clustered
@@ -117,8 +133,11 @@ export function asClips(kickClips, { minViews = 2000, skip = DEFAULT_SKIPPED_CAT
       vod_offset: null,
     });
   }
-  return out;
+  return { usable, dropped };
 }
+
+/** The usable clips alone. */
+export const asClips = (kickClips, options = {}) => sortKickClips(kickClips, options).usable;
 
 /**
  * Finish a clustered moment that came from Kick: say where its video is and

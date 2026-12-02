@@ -1,5 +1,5 @@
 import { config, everyGame } from './config.js';
-import { asClips, fetchKickClips, finishKickMoment } from './kick.js';
+import { fetchKickClips, finishKickMoment, sortKickClips } from './kick.js';
 import { ChatWatcher } from './chat.js';
 import {
   chatCandidateMoments,
@@ -386,10 +386,16 @@ export class Feed {
     if (!config.kick) return 0;
     try {
       const raw = await this.fetchKick({ time: config.kickTime, pages: config.kickPages });
-      this.kickClips = asClips(raw, { minViews: config.kickMinViews });
+      const sorted = sortKickClips(raw, { minViews: config.kickMinViews, allowMature: config.kickMature });
+      this.kickClips = sorted.usable;
       if (this.kickError) this.log('kick: reading the most-watched list again');
       this.kickError = null;
-      this.log(`kick: ${this.kickClips.length} of ${raw.length} most-watched clips are usable`);
+      // Said only when it changes: the list moves slowly, and the same line
+      // every five minutes would bury the one that matters.
+      const why = Object.entries(sorted.dropped).map(([reason, n]) => `${n} ${reason}`).join(', ');
+      const line = `kick: ${this.kickClips.length} of ${raw.length} most-watched clips are usable${why ? ` (set aside: ${why})` : ''}`;
+      if (line !== this.kickLine) this.log(line);
+      this.kickLine = line;
     } catch (err) {
       if (this.kickError !== err.message) this.log(`kick: could not read the most-watched list (${err.message}); keeping the last one`);
       this.kickError = err.message;
