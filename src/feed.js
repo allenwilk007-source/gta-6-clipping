@@ -1,4 +1,4 @@
-import { config } from './config.js';
+import { config, everyGame } from './config.js';
 import { ChatWatcher } from './chat.js';
 import {
   chatCandidateMoments,
@@ -74,6 +74,9 @@ export class Feed {
     // whatever the config started with.
     this.gameNames = null;
     this.games = [];
+    this.everyGame = false;
+    // Category id -> name, learned from streams and clips as they arrive.
+    this.gameNamesById = new Map();
     this.moments = [];
     this.streams = new Map();
     this.previousSaturation = new Map();
@@ -139,6 +142,16 @@ export class Feed {
       this.games = this.wantedGames.map((name) => ({ id: null, name }));
       this.game = { id: null, name: `${this.watchChannels.length} watched channels` };
       this.log(`no credentials — chat-only on ${this.watchChannels.length} channels`);
+      return this.game;
+    }
+
+    // Every category: nothing to resolve, and nothing to ask Twitch about by
+    // category. The polls below go by channel instead.
+    this.everyGame = !config.gameId && everyGame(this.wantedGames);
+    if (this.everyGame) {
+      this.games = [];
+      this.game = { id: null, name: 'every category' };
+      this.log('watching every category on Twitch');
       return this.game;
     }
 
@@ -330,11 +343,54 @@ export class Feed {
     }
   }
 
+  /**
+   * Whose clips to ask for when every category is watched: the channels on
+   * the list first, then the most-watched live ones, up to the budget.
+   */
+  clipChannels() {
+    const listed = new Set((this.watchChannels || []).map((login) => String(login).toLowerCase()));
+    const live = [...this.channels.entries()].filter(([, channel]) => channel.broadcasterId);
+    const first = live.filter(([login]) => listed.has(login));
+    const rest = live.filter(([login]) => !listed.has(login)).sort((a, b) => (b[1].viewers || 0) - (a[1].viewers || 0));
+    return [...first, ...rest].slice(0, Math.max(1, config.everyGameClipChannels)).map(([, channel]) => channel.broadcasterId);
+  }
+
+  /**
+   * Names for category ids not seen before. A streamer's clip can be from a
+   * category they have since left, so the live streams do not name them all.
+   * Asked once per id and remembered, including the ones Twitch has no name
+   * for, so an unnamed category is not asked about again every minute.
+   */
+  async learnGameNames(clips) {
+    const unknown = [...new Set(clips.map((clip) => String(clip.game_id || '')).filter((id) => id && !this.gameNamesById.has(id)))];
+    if (!unknown.length || !this.everyGame || typeof this.twitch.gamesByIds !== 'function') return;
+    try {
+      for (const game of await this.twitch.gamesByIds(unknown)) this.gameNamesById.set(String(game.id), game.name);
+    } catch (err) {
+      this.log(`could not name ${unknown.length} categories: ${err.message}`);
+      return;
+    }
+    for (const id of unknown) if (!this.gameNamesById.has(id)) this.gameNamesById.set(id, null);
+  }
+
   async pollStreams() {
     // Every game, merged and ranked by viewers, so the chat budget goes to the
     // biggest channels across all of them rather than all of the first game.
-    const perGame = await Promise.all(this.games.map((game) => this.twitch.liveStreams(game.id, 100)));
-    const streams = perGame.flat().sort((a, b) => (b.viewer_count || 0) - (a.viewer_count || 0));
+    // With every category watched: the biggest streams on the site, and the
+    // channels on the list wherever they rank — a channel somebody chose must
+    // not drop out of sight because a hundred others are larger today.
+    const perGame = this.everyGame
+      ? await Promise.all([
+          this.twitch.liveStreams(null, config.everyGameStreams),
+          this.twitch.streamsByLogin(this.watchChannels || []),
+        ])
+      : await Promise.all(this.games.map((game) => this.twitch.liveStreams(game.id, 100)));
+    const byId = new Map();
+    for (const stream of perGame.flat()) if (stream?.user_id) byId.set(stream.user_id, stream);
+    const streams = [...byId.values()].sort((a, b) => (b.viewer_count || 0) - (a.viewer_count || 0));
+    for (const stream of streams) {
+      if (stream.game_id && stream.game_name) this.gameNamesById.set(String(stream.game_id), stream.game_name);
+    }
     this.streams = new Map(streams.map((s) => [s.user_id, s]));
     this.lastStreamPoll = new Date().toISOString();
 
@@ -352,7 +408,7 @@ export class Feed {
         title: stream.title,
         viewers: stream.viewer_count,
         game: stream.game_name || null,
-        vodId: known?.startedAt === stream.started_at ? known.vodId : null,
+        vodId: known && known.startedAt === stream.started_at ? known.vodId : null,
       });
     }
     this.channels = next;
@@ -373,22 +429,28 @@ export class Feed {
     const now = Date.now();
     const startedAt = new Date(now - config.clipWindowMinutes * 60_000).toISOString();
 
+    const endedAt = new Date(now).toISOString();
     const perGame = await Promise.all(
-      this.games.map((game) =>
-        this.twitch.recentClips({
-          gameId: game.id,
-          startedAt,
-          endedAt: new Date(now).toISOString(),
-          maxPages: config.clipMaxPages,
-        }),
-      ),
+      this.everyGame
+        ? this.clipChannels().map((broadcasterId) =>
+            // One channel's clips in the window fit in a page or two; a failure
+            // on one channel must not cost the poll the other fifty-nine.
+            this.twitch
+              .recentClips({ broadcasterId, startedAt, endedAt, maxPages: 2 })
+              .catch(() => ({ clips: [], truncated: false })),
+          )
+        : this.games.map((game) =>
+            this.twitch.recentClips({ gameId: game.id, startedAt, endedAt, maxPages: config.clipMaxPages }),
+          ),
     );
     const clips = perGame.flatMap((result) => result.clips);
     const truncated = perGame.some((result) => result.truncated);
 
     // A clip carries its category id; the moment carries the game's name, so
     // automation and the post copy can tell GTA from Fortnite.
-    const names = new Map(this.games.map((game) => [String(game.id), game.name]));
+    for (const game of this.games) this.gameNamesById.set(String(game.id), game.name);
+    await this.learnGameNames(clips);
+    const names = this.gameNamesById;
     const clustered = clusterClips(clips, { gapSeconds: config.clusterGapSeconds });
     for (const moment of clustered) moment.game = names.get(String(moment.gameId)) || null;
 
@@ -410,6 +472,18 @@ export class Feed {
       previous: this.previousSaturation,
       leadInSeconds: config.leadInSeconds,
     });
+
+    // Twitch fills in the stream's title when a clipper types nothing, so a
+    // clip title equal to it is not somebody describing the moment. It is
+    // blanked here, where the stream's title is known, because nothing later
+    // can tell: by post time the stream has a new title or none, and "FAMILY
+    // FRIENDLY GTA 6! (Final Day)" reads like a sentence a person might write.
+    const flat = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    for (const moment of scored) {
+      if (moment.source !== 'chat' && moment.title && moment.streamTitle && flat(moment.title) === flat(moment.streamTitle)) {
+        moment.title = '';
+      }
+    }
 
     // Remember this round's sizes so the next one can report "+N just now",
     // dropping ids that have aged out so the map can't grow without bound.

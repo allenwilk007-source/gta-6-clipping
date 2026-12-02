@@ -216,7 +216,7 @@ What lands there, measured on real runs against a live GTA stream:
 | --- | --- |
 | video | 1080x1920 H.264, 30.0s: 25s before the reaction, 5s after |
 | look | the whole frame across the middle of a black canvas, the title in white directly on top of the picture, word-timed subtitles directly under it, then the credit (`SHORTS_STYLE=blur` for a blurred fill instead) |
-| games | Grand Theft Auto VI and Fortnite (`GAMES`), each with its own tags; a moment from any other game is not cut |
+| games | Grand Theft Auto VI and Fortnite (`GAMES`), each with its own tags; a moment from any other game is not cut. `GAMES=*` watches every category on Twitch instead: the 100 most-watched live streams on the site plus the channels on your list, asked about by channel rather than by category |
 | audio | AAC 48 kHz, normalised toward -14 LUFS. Measured -14.6 and -15.3: single-pass loudnorm lands a little under on a 30s clip, and both platforms re-normalise anyway |
 | post copy | caption, credit, a link to the exact second in the full stream, hashtags |
 | time | about 30s from detection to finished file |
@@ -250,7 +250,7 @@ bites it is the weaker moments that miss out:
 | rule | default | why |
 | --- | --- | --- |
 | one of your channels | the panel's list | it clips what you added and nothing else (with credentials, "every live channel in these games" lifts this) |
-| one of your games | `GAMES` | read off the VOD's chapters at the moment's own second; a moment whose game cannot be told is skipped, not guessed. The first live test without this cut World of Warcraft and tagged it #gta6 |
+| one of your games | `GAMES` | read off the VOD's chapters at the moment's own second; a moment whose game cannot be told is skipped, not guessed. The first live test without this cut World of Warcraft and tagged it #gta6. With `GAMES=*` there is no game to refuse, so this rule is off and each short is tagged with its own category's name |
 | has a VOD and a position | | otherwise there is nothing to cut |
 | state | `early,fresh` | a flooded moment is already on everyone's feed |
 | settled | 30s after the window ends | measured: a live recording held full, moving footage 15s behind the live edge |
@@ -330,13 +330,14 @@ buttons in the page copy the right one.
   so the description says what is known: a clip title a person wrote about
   the moment, used as it stands; otherwise who, the game, and what chat did.
   The streamer's own line stays as the hook.
-- **TikTok** leads with the hook, lower case, 80 characters, tags inline.
-  **Instagram** front-loads the first 125 characters, tags after a line break.
-  **YouTube** is a Title Case title with `#Shorts` and the game's tag, never
-  over 100 characters: the description is shortened, and the creator's tag
-  dropped, before `#Shorts` is.
+- **The YouTube title says who did what, where** — `NickEh30 Kills Sheep in
+  GTA 6 💀` — from the title a viewer typed on the clip, with at most one
+  emoji and no hashtags or quotation in it. Tags and the line the streamer
+  said go in the description. With no viewer title it asks (`What Is NickEh30
+  Doing in GTA 6?!`). Never over 100 characters.
 - **Tags follow the clip's own game**: `#gta6 #gtavi` or `#fortnite`, plus
-  `#<creator>`. A clip whose game can't be read gets no game tag at all.
+  `#<creator>`. Any other category is tagged with its own name (`#eldenring`).
+  A clip whose game can't be read gets no game tag at all.
 - `npm run recopy` rewrites the copy of every short already in `clips/ready`
   in this format, from what each one recorded about itself. Videos and
   `clips/rejected` are not touched; a short whose copy can't be rebuilt keeps

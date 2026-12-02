@@ -100,7 +100,8 @@ test("the post is rebuilt from the short's own game at post time", async () => {
   const { dir, store } = await setup([{ name: 'fort', score: 70, game: 'Fortnite' }]);
   const [c] = await candidates({ store, dir, platform: 'youtube' });
   const post = youtubePost(c);
-  assert.match(post.title, /#Shorts #Fortnite/);
+  assert.match(post.title, /Fortnite/);
+  assert.doesNotMatch(post.title, /#/);
   assert.ok(post.title.length <= 100);
   assert.ok(post.tags.includes('fortnite') && !post.tags.some((t) => t.startsWith('gta')));
 });

@@ -38,6 +38,9 @@
 //   * The outcome it was measured against is views of Twitch clips, not views
 //     of a short. Nothing better exists yet: see payoff.js for why.
 
+import { writtenTitle } from './shortform.js';
+import { themesOf } from './themes.js';
+
 // One step of the log is worth this many points. Set so the scale spends its
 // range where the outcomes actually differ: of moments with 1-2 clip views ten
 // minutes in, 3% went on to be in the top twentieth; 3-9 views, 12%; 10-49,
@@ -72,7 +75,33 @@ export function crowdPoints(views) {
  */
 export const STRONG_CROWD_POINTS = crowdPoints(10);
 
-/** What a finished short is ranked on: the meter, plus what the crowd did. */
-export function postRank({ score, views }) {
-  return (Number.isFinite(score) ? score : 0) + crowdPoints(views);
+/**
+ * Points for what a viewer said the moment was.
+ *
+ * Two separate things, with very different evidence behind them:
+ *
+ *   * Somebody WROTE a title. Twitch fills in the stream's title when a
+ *     clipper does not bother, so a written one means a person thought the
+ *     moment worth a sentence. Over 74,326 clipped moments, 1.23% of those
+ *     with a written title went on to the top hundredth, against 0.32% of
+ *     those left as the stream title — nearly four times. That is solid.
+ *   * The title names a KIND that turns up among the most-watched Shorts
+ *     (themes.js). That comes from a list of 65 hits with no misses to
+ *     compare against, so it is a hint and is priced like one.
+ *
+ * Both are small next to the crowd reading, on purpose: ten clip views are
+ * worth 36 points, and a title is words one person typed.
+ */
+export const WRITTEN_TITLE_POINTS = 8;
+export const THEME_POINTS = 8;
+
+export function titlePoints(moment) {
+  const written = writtenTitle(moment);
+  if (!written) return 0;
+  return WRITTEN_TITLE_POINTS + (themesOf(written).length ? THEME_POINTS : 0);
+}
+
+/** What a finished short is ranked on: the meter, what the crowd did, and what a viewer called it. */
+export function postRank({ score, views, moment = null }) {
+  return (Number.isFinite(score) ? score : 0) + crowdPoints(views) + (moment ? titlePoints(moment) : 0);
 }

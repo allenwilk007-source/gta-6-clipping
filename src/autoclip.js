@@ -36,9 +36,9 @@
 
 import { join, relative, resolve } from 'node:path';
 
-import { config, root } from './config.js';
+import { config, everyGame, root } from './config.js';
 import { enqueueClip } from './clipjobs.js';
-import { crowdPoints } from './evidence.js';
+import { crowdPoints, titlePoints } from './evidence.js';
 import { captionFor } from './shortform.js';
 
 const HOUR = 3_600_000;
@@ -186,7 +186,8 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
   const recent = cuts.filter((cut) => now - cut.at < HOUR);
   const ids = new Set(cuts.map((cut) => cut.momentId));
   const channels = new Set((cfg.channels || []).map(who));
-  const games = new Set((cfg.games || []).map(who));
+  // "Every game" is no filter at all: an empty set skips both game rules.
+  const games = new Set(everyGame(cfg.games || []) ? [] : (cfg.games || []).map(who));
 
   // Best first, so that when a cap bites it is the weaker moments that lose
   // out — and "best" is what viewers have already done with the moment, before
@@ -195,7 +196,9 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
   // in, its top twentieth caught winners at 0.4x chance (evidence.js). It
   // still orders the many moments with no views to tell them apart.
   const ranked = [...moments].sort(
-    (a, b) => crowdPoints(b.clipViews) - crowdPoints(a.clipViews) || (b.opportunity ?? 0) - (a.opportunity ?? 0),
+    (a, b) =>
+      crowdPoints(b.clipViews) + titlePoints(b) - (crowdPoints(a.clipViews) + titlePoints(a)) ||
+      (b.opportunity ?? 0) - (a.opportunity ?? 0),
   );
 
   for (const moment of ranked) {

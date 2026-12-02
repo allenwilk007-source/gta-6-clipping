@@ -35,7 +35,7 @@ import { existsSync } from 'node:fs';
 import { appendFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { config } from './config.js';
+import { config, everyGame } from './config.js';
 import { FLOOR_SCORE, KEEP_SCORE } from './engagement.js';
 import { STRONG_CROWD_POINTS, crowdPoints, postRank } from './evidence.js';
 import * as instagram from './instagram.js';
@@ -203,6 +203,7 @@ const SPENT = new Set(['uploading', 'done', 'failed', 'refused', 'uncertain', 'r
  */
 export async function candidates({ store, dir, platform, games = config.games, keep = KEEP_SCORE, limit = 500 }) {
   const done = store.uploadedFiles(platform);
+  const any = everyGame(games);
   const wanted = new Set(games.map((g) => g.toLowerCase()));
   const out = [];
   for (const row of store.listAutoclips({ limit })) {
@@ -229,7 +230,7 @@ export async function candidates({ store, dir, platform, games = config.games, k
       continue;
     }
     // The game this short recorded about itself must be one this channel is for.
-    if (!saved.game || !wanted.has(String(saved.game).toLowerCase())) continue;
+    if (!any && (!saved.game || !wanted.has(String(saved.game).toLowerCase()))) continue;
     // What the store knows about the moment this short came from, in the shape
     // recopy() reads. Without it the post copy is rebuilt as if the moment had
     // come from chat with no title, and the only honest thing left to say is
@@ -250,7 +251,7 @@ export async function candidates({ store, dir, platform, games = config.games, k
       record,
       score: row.score,
       crowd,
-      rank: postRank({ score: row.score, views: crowd.views }),
+      rank: postRank({ score: row.score, views: crowd.views, moment: record }),
       finishedAt: row.finishedAt,
       momentId: row.momentId,
     });

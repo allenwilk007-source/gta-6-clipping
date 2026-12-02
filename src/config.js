@@ -79,13 +79,28 @@ const DEFAULT_WATCH = [
 // credentials, which game a moment came from.
 const DEFAULT_GAMES = ['Grand Theft Auto VI', 'Fortnite'];
 
+/**
+ * GAMES=* watches every category on Twitch instead of a chosen few.
+ *
+ * It is one entry in the same list rather than a separate switch, so it
+ * travels everywhere the list already goes — the panel, the saved settings,
+ * the collector, the uploader — and each of those asks `everyGame()` instead
+ * of reading a second flag that could disagree with the first.
+ */
+export const EVERY_GAME = '*';
+export const everyGame = (names) =>
+  (Array.isArray(names) ? names : [names]).some((name) => /^(\*|all|everything)$/i.test(String(name ?? '').trim()));
+
 function games() {
   const list = (value) =>
     String(value)
       .split(',')
       .map((name) => name.trim())
       .filter(Boolean);
-  if (process.env.GAMES !== undefined) return list(process.env.GAMES);
+  if (process.env.GAMES !== undefined) {
+    const named = list(process.env.GAMES);
+    return everyGame(named) ? [EVERY_GAME] : named;
+  }
   // GAME_NAME is the older one-game setting. Every .env copied from the old
   // example says "Grand Theft Auto VI" — a default, not a choice — so only a
   // different name narrows the list.
@@ -142,6 +157,13 @@ export const config = {
   // Pins ONE category by id and overrides GAMES — kept for older setups.
   gameId: process.env.GAME_ID || '',
   clipWindowMinutes: num(process.env.CLIP_WINDOW_MINUTES, 25),
+  // With every category watched there is no category to ask Twitch about, so
+  // the feed asks per channel instead: the most-watched live streams on the
+  // whole site, plus the channels on the automation list wherever they rank.
+  // Each one costs a request a poll; 60 a minute is a small part of the 800
+  // Twitch allows.
+  everyGameStreams: num(process.env.EVERY_GAME_STREAMS, 100),
+  everyGameClipChannels: num(process.env.EVERY_GAME_CLIP_CHANNELS, 60),
   clipPollSeconds: num(process.env.CLIP_POLL_SECONDS, 30),
   clipMaxPages: num(process.env.CLIP_MAX_PAGES, 30),
   streamPollSeconds: num(process.env.STREAM_POLL_SECONDS, 120),

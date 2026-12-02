@@ -64,7 +64,8 @@ describe('the queue preview names the title that will actually be posted', () =>
     const uploader = await uploaderOn();
     const preview = uploader.previewTitle('youtube', candidate, []);
     assert.notEqual(preview, candidate.saved.platforms.youtube.split('\n')[0]);
-    assert.match(preview, /My car is impounded/);
+    // Nor a quotation or a row of tags: the title says what happened.
+    assert.doesNotMatch(preview, /#|"/);
   });
 
   test('it honours the same avoid list the posting path uses', async () => {
