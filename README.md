@@ -216,6 +216,7 @@ What lands there, measured on real runs against a live GTA stream:
 | --- | --- |
 | video | 1080x1920 H.264, 30.0s: 25s before the reaction, 5s after |
 | look | the whole frame across the middle of a black canvas, the title in white directly on top of the picture, word-timed subtitles directly under it, then the credit (`SHORTS_STYLE=blur` for a blurred fill instead) |
+| Kick | off by default. `KICK=on` adds Kick's public list of most-watched clips as a second source: every category, read every five minutes, clips with 2,000+ views (`KICK_MIN_VIEWS`), gambling categories skipped. A Kick short is cut from the end of the clip itself, credited "on Kick", and links to the clip. Kick clips are hours old by design, so the 20-minute freshness rule does not apply to them |
 | games | Grand Theft Auto VI and Fortnite (`GAMES`), each with its own tags; a moment from any other game is not cut. `GAMES=*` watches every category on Twitch instead: the 100 most-watched live streams on the site plus the channels on your list, asked about by channel rather than by category |
 | audio | AAC 48 kHz, normalised toward -14 LUFS. Measured -14.6 and -15.3: single-pass loudnorm lands a little under on a 30s clip, and both platforms re-normalise anyway |
 | post copy | caption, credit, a link to the exact second in the full stream, hashtags |

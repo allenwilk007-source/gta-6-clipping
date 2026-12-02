@@ -436,13 +436,24 @@ export function titleFor(
 /** The title before there is a transcript (what the queue shows meanwhile). */
 export const captionFor = (moment, options = {}) => titleFor(moment, { ...options, words: null });
 
+/**
+ * Which site a moment came from. TERMS.md promises a credit and a link back
+ * to the source with every short, and both have to name the right one. A short
+ * made before this existed carries no platform, so its link decides: that was
+ * worked out when it was cut and has been kept as it was ever since.
+ */
+export function siteOf(moment, link = '') {
+  const kick = moment?.platform === 'kick' || /^https:\/\/kick\.com\//.test(String(link || moment?.link || ''));
+  return kick ? { key: 'kick', name: 'Kick', tag: '#kick' } : { key: 'twitch', name: 'Twitch', tag: '#twitch' };
+}
+
 /** The on-screen credit. Empty when the name has nothing the font can draw. */
 export function creditFor(moment) {
   const name = String(moment?.broadcaster || '')
     .replace(UNDRAWABLE, '')
     .replace(EMOJI, '')
     .trim();
-  return name ? `@${name} on Twitch` : '';
+  return name ? `@${name} on ${siteOf(moment).name}` : '';
 }
 
 /** Twitch's `?t=` format: 1h02m03s. */
@@ -556,7 +567,8 @@ export function describe(moment, { avoid = [], mild = true, reaction: given } = 
   if (written && !taken.has(sameTitle(written))) return written;
   // Post copy, not drawn on the video: the name as it is, underscores and all.
   const name = String(moment?.broadcaster || '').replace(/\s+/g, ' ').trim() || 'This streamer';
-  const game = gameLabel(moment?.game);
+  // "What is he doing in Just Chatting" is not a question anybody asks.
+  const game = NOT_A_PLACE.has(String(moment?.game || '').toLowerCase()) ? null : gameLabel(moment?.game);
   const reaction = given || dominantReaction(moment?.chat) || 'neutral';
   const templates = ABOUT[reaction] || ABOUT.neutral;
   const seed = hashOf(moment?.id || moment?.broadcaster || '');
@@ -770,15 +782,18 @@ export function postPartsFor(
 
   const tiktokHook = fitText(`${line ? `"${line}"` : what} ${emoji}`.trim().toLowerCase(), TIKTOK_HOOK_MAX);
   const instaHook = fitText(`${what}${line ? ` — "${line}"` : ''} ${emoji}`.trim(), INSTAGRAM_HOOK_MAX);
-  const credit = who ? `Credit: ${who} on Twitch` : '';
+  const site = siteOf(moment, knownLink);
+  const credit = who ? `Credit: ${who} on ${site.name}` : '';
   // A link worked out when the short was made is kept as it was. A short cut
   // from a live recording has no VOD to point into, so it links the channel:
   // TERMS.md promises a link back to the source with every clip.
   const channel = creatorTag(moment).slice(1);
   const link =
     knownLink ||
+    moment?.link ||
     (vod ? `https://www.twitch.tv/videos/${vod}?t=${twitchTime(start)}` : channel ? `https://www.twitch.tv/${channel}` : '');
-  const linkLabel = /^https:\/\/www\.twitch\.tv\/[a-z0-9_]+$/i.test(link) ? 'Live on Twitch' : 'Full stream';
+  const linkLabel =
+    site.key === 'kick' ? 'Original clip' : /^https:\/\/www\.twitch\.tv\/[a-z0-9_]+$/i.test(link) ? 'Live on Twitch' : 'Full stream';
 
   return {
     caption: title,
@@ -791,8 +806,8 @@ export function postPartsFor(
     broadcaster: who || null,
     platforms: {
       // The credit goes in the caption too, not only on the video.
-      tiktok: `${tiktokHook}${who ? ` (credit: ${who.toLowerCase()} on twitch)` : ''} ${tagsFor('#twitch', '#gaming')}`,
-      instagram: [instaHook, credit, tagsFor('#gaming', '#twitch', '#reels')].filter(Boolean).join('\n'),
+      tiktok: `${tiktokHook}${who ? ` (credit: ${who.toLowerCase()} on ${site.key})` : ''} ${tagsFor(site.tag, '#gaming')}`,
+      instagram: [instaHook, credit, tagsFor('#gaming', site.tag, '#reels')].filter(Boolean).join('\n'),
       youtube: [
         youtubeTitle(youtubeLead, moment, { emoji: themeEmoji(kinds) || (written ? '' : reaction?.emoji[0] || '') }),
         '',
@@ -800,7 +815,7 @@ export function postPartsFor(
         credit || null,
         link ? `${linkLabel}: ${link}` : null,
         '',
-        tagsFor('#twitch', '#gaming', '#shorts'),
+        tagsFor(site.tag, '#gaming', '#shorts'),
       ]
         .filter((l) => l !== null)
         .join('\n')

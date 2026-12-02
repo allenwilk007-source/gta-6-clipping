@@ -12,6 +12,7 @@
 // so the cut lands on the requested second rather than on the nearest
 // keyframe, which on Twitch can be two seconds away.
 
+import { isKickClipUrl } from './kick.js';
 import { execFile } from 'node:child_process';
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -73,6 +74,16 @@ export function clipWindow({
   return { start, end, duration, pre: preSeconds, post: postSeconds, offset };
 }
 
+/**
+ * The id a cut is filed under. A Twitch recording's is its number. A Kick clip
+ * has no recording, so it is filed under the clip itself (`kick-clip_...`),
+ * which is checked just as strictly: this ends up in a file name.
+ */
+export function sourceId(vodId) {
+  const raw = String(vodId ?? '').trim();
+  return /^kick-clip_[A-Za-z0-9]{10,40}$/.test(raw) ? raw : normalizeVodId(vodId);
+}
+
 /** Twitch VOD ids are numeric; the UI and the API both sometimes carry a "v" prefix. */
 export function normalizeVodId(vodId) {
   const raw = String(vodId ?? '')
@@ -104,7 +115,7 @@ export function clipBasename({ vodId, offsetSeconds, broadcaster = '', now = new
     .replace(/[^a-z0-9_]+/g, '')
     .slice(0, 24);
   const at = formatClipTimestamp(offsetSeconds).replace(/:/g, '');
-  return [who || 'vod', normalizeVodId(vodId), `t${at}`, stamp].join('-');
+  return [who || 'vod', sourceId(vodId), `t${at}`, stamp].join('-');
 }
 
 /**
@@ -112,7 +123,10 @@ export function clipBasename({ vodId, offsetSeconds, broadcaster = '', now = new
  * over HTTP, and a concatenated command line is one bad character away from
  * being a shell injection.
  */
-export function ytDlpArgs({ vodId, start, end, outTemplate, quality }) {
+export function ytDlpArgs({ vodId, url = null, start, end, outTemplate, quality }) {
+  // The one other address a cut is made from, and only in exactly this form:
+  // the public page of a Kick clip.
+  if (url && !isKickClipUrl(url)) throw new Error(`not an address this cuts from: ${JSON.stringify(url)}`);
   return [
     '--download-sections',
     `*${formatClipTimestamp(start)}-${formatClipTimestamp(end)}`,
@@ -132,7 +146,7 @@ export function ytDlpArgs({ vodId, start, end, outTemplate, quality }) {
     'mp4',
     '-o',
     outTemplate,
-    `https://www.twitch.tv/videos/${normalizeVodId(vodId)}`,
+    url || `https://www.twitch.tv/videos/${normalizeVodId(vodId)}`,
   ];
 }
 
@@ -291,6 +305,7 @@ async function newestVideoIn(dir, basename) {
  */
 export async function extractClip({
   vodId,
+  url = null,
   offsetSeconds,
   pre,
   post,
@@ -300,7 +315,7 @@ export async function extractClip({
   quality = config.clipQuality,
   onProgress = () => {},
 } = {}) {
-  const id = normalizeVodId(vodId);
+  const id = sourceId(vodId);
   const window = clipWindow({ offsetSeconds, pre, post });
   const basename = clipBasename({ vodId: id, offsetSeconds, broadcaster });
 
@@ -311,6 +326,7 @@ export async function extractClip({
     ...prefix,
     ...ytDlpArgs({
       vodId: id,
+      url,
       start: window.start,
       end: window.end,
       outTemplate: join(dir, `${basename}.%(ext)s`),

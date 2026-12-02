@@ -1,4 +1,5 @@
 import { config, everyGame } from './config.js';
+import { asClips, fetchKickClips, finishKickMoment } from './kick.js';
 import { ChatWatcher } from './chat.js';
 import {
   chatCandidateMoments,
@@ -76,6 +77,10 @@ export class Feed {
     this.games = [];
     this.everyGame = false;
     // Category id -> name, learned from streams and clips as they arrive.
+    // What Kick's most-watched list held when it was last read, as clips.
+    this.kickClips = [];
+    this.kickError = null;
+    this.fetchKick = fetchKickClips;
     this.gameNamesById = new Map();
     this.moments = [];
     this.streams = new Map();
@@ -373,6 +378,25 @@ export class Feed {
     for (const id of unknown) if (!this.gameNamesById.has(id)) this.gameNamesById.set(id, null);
   }
 
+  /**
+   * Read Kick's most-watched list. A failure keeps the last list rather than
+   * emptying it, and is said once, not every five minutes.
+   */
+  async pollKick() {
+    if (!config.kick) return 0;
+    try {
+      const raw = await this.fetchKick({ time: config.kickTime, pages: config.kickPages });
+      this.kickClips = asClips(raw, { minViews: config.kickMinViews });
+      if (this.kickError) this.log('kick: reading the most-watched list again');
+      this.kickError = null;
+      this.log(`kick: ${this.kickClips.length} of ${raw.length} most-watched clips are usable`);
+    } catch (err) {
+      if (this.kickError !== err.message) this.log(`kick: could not read the most-watched list (${err.message}); keeping the last one`);
+      this.kickError = err.message;
+    }
+    return this.kickClips.length;
+  }
+
   async pollStreams() {
     // Every game, merged and ranked by viewers, so the chat budget goes to the
     // biggest channels across all of them rather than all of the first game.
@@ -445,6 +469,9 @@ export class Feed {
     );
     const clips = perGame.flatMap((result) => result.clips);
     const truncated = perGame.some((result) => result.truncated);
+    // Kick's clips join here, already in the same shape, so everything below
+    // — clustering, ranking, the store — treats both sites alike.
+    clips.push(...this.kickClips);
 
     // A clip carries its category id; the moment carries the game's name, so
     // automation and the post copy can tell GTA from Fortnite.
@@ -472,6 +499,11 @@ export class Feed {
       previous: this.previousSaturation,
       leadInSeconds: config.leadInSeconds,
     });
+
+    if (this.kickClips.length) {
+      const kickById = new Map(this.kickClips.map((clip) => [clip.id, clip]));
+      for (const moment of scored) finishKickMoment(moment, kickById, { post: config.clipPost });
+    }
 
     // Twitch fills in the stream's title when a clipper types nothing, so a
     // clip title equal to it is not somebody describing the moment. It is
@@ -688,6 +720,10 @@ export class Feed {
     }
 
     await this.tick('streams');
+    if (config.kick) {
+      await this.pollKick();
+      this.timers.push(setInterval(() => this.pollKick(), Math.max(60, config.kickPollSeconds) * 1000));
+    }
     await this.tick('clips');
 
     this.timers.push(

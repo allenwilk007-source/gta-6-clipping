@@ -80,6 +80,7 @@ export function autoclipConfig(source = process.env) {
     maxPerPoll: num(source.AUTOCLIP_MAX_PER_POLL, 4),
     settleSeconds: num(source.AUTOCLIP_SETTLE_SECONDS, 30),
     maxAgeMinutes: num(source.AUTOCLIP_MAX_AGE_MINUTES, 20),
+    kickMaxAgeHours: num(source.KICK_MAX_AGE_HOURS, 36),
     dedupeSeconds: num(source.AUTOCLIP_DEDUPE_SECONDS, 45),
     pre: config.clipPre,
     post: config.clipPost,
@@ -223,7 +224,10 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
     else if (!cfg.states.includes(moment.state)) skip('state');
     else if ((moment.opportunity ?? 0) < cfg.minScore) skip('score');
     else if (!Number.isFinite(reactedAt)) skip('no-time');
-    else if (now - reactedAt > cfg.maxAgeMinutes * 60_000) skip('stale');
+    // A Kick moment comes off a most-watched list, so it is hours old by the
+    // time anyone could know it was watched. The twenty-minute rule is about
+    // beating other clippers to a live moment and does not apply to it.
+    else if (now - reactedAt > (moment.platform === 'kick' ? cfg.kickMaxAgeHours * 60 : cfg.maxAgeMinutes) * 60_000) skip('stale');
     else if (now < reactedAt + (cfg.post + cfg.settleSeconds) * 1000) skip('settling');
     else if (
       ids.has(moment.id) ||
@@ -257,6 +261,8 @@ const snapshotOf = (moment) => ({
   source: moment.source,
   broadcaster: moment.broadcaster,
   vodId: moment.vodId,
+  platform: moment.platform || null,
+  link: moment.link || null,
   title: moment.title,
   game: moment.game || null,
   audioZ: Number.isFinite(moment.audioZ) ? moment.audioZ : null,
@@ -379,6 +385,7 @@ export class AutoClipper {
     return this.enqueue({
       live,
       vodId: moment.vodId,
+      url: moment.cutUrl || null,
       offsetSeconds: cut.offsetSeconds,
       ...(({ pre, post }) => ({ pre, post }))(windowFor(moment, this.cfg)),
       broadcaster: moment.broadcaster,

@@ -240,6 +240,8 @@ export function mergeChatCandidates(
 ) {
   const byBroadcaster = new Map();
   for (const moment of clipMoments) {
+    // A chat spike is on Twitch; a Kick moment of the same name is not its match.
+    if (String(moment.broadcasterId || '').startsWith('kick:')) continue;
     const key = (moment.broadcaster || '').toLowerCase();
     if (!byBroadcaster.has(key)) byBroadcaster.set(key, []);
     byBroadcaster.get(key).push(moment);
@@ -342,7 +344,11 @@ export function scoreMoments(
       // For a moment chat nominated, the snapshot AT THE PEAK is the evidence
       // that put it on screen. The live bucket may already have gone quiet,
       // and showing that would make the row look like it was never justified.
-      const chat = moment.chatCandidate?.chat || chatSpikes.get(login) || null;
+      // Twitch chat says nothing about a Kick stream, and several streamers are
+      // on both sites under one name: without this an xQc clip from Kick would
+      // be scored on what xQc's Twitch chat happened to be doing.
+      const elsewhere = String(moment.broadcasterId || '').startsWith('kick:');
+      const chat = moment.chatCandidate?.chat || (elsewhere ? null : chatSpikes.get(login)) || null;
       const chatZ = chat && Number.isFinite(chat.z) ? Math.max(chat.z, 0) : 0;
 
       // Fall back to the volume z-score when no reaction vector is present, so

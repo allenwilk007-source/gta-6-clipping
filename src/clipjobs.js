@@ -127,6 +127,7 @@ async function cutWindow(job, { pre, post, onProgress = () => {}, onRetry = () =
     () =>
       cutChecked({
         vodId: job.vodId,
+        url: job.url,
         offsetSeconds: job.offsetSeconds,
         pre,
         post,
@@ -336,6 +337,7 @@ function pump() {
 /** Throws on bad input (the caller turns that into a 400) rather than queueing junk. */
 export function enqueueClip({
   vodId,
+  url = null,
   offsetSeconds,
   pre,
   post,
@@ -351,6 +353,7 @@ export function enqueueClip({
     id: randomUUID(),
     state: 'queued',
     vodId,
+    url,
     offsetSeconds,
     pre,
     post,

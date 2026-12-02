@@ -162,6 +162,16 @@ export const config = {
   // whole site, plus the channels on the automation list wherever they rank.
   // Each one costs a request a poll; 60 a minute is a small part of the 800
   // Twitch allows.
+  // Kick, as a second source (see kick.js). Off unless asked for: it is one
+  // more site this program talks to, and PRIVACY.md lists each of those.
+  kick: String(process.env.KICK || '').toLowerCase() === 'on',
+  // Kick's own word for the period its most-watched list covers.
+  kickTime: ['day', 'week', 'month'].includes(process.env.KICK_TIME) ? process.env.KICK_TIME : 'day',
+  kickPages: num(process.env.KICK_PAGES, 3),
+  kickMinViews: num(process.env.KICK_MIN_VIEWS, 2000),
+  // The list changes slowly; asking every five minutes is twelve requests an
+  // hour a page, and more would only read the same list again.
+  kickPollSeconds: num(process.env.KICK_POLL_SECONDS, 300),
   everyGameStreams: num(process.env.EVERY_GAME_STREAMS, 100),
   everyGameClipChannels: num(process.env.EVERY_GAME_CLIP_CHANNELS, 60),
   clipPollSeconds: num(process.env.CLIP_POLL_SECONDS, 30),

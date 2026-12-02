@@ -36,6 +36,7 @@ connected accounts:
 | Instagram | The list of Facebook Pages the operator administers, and the id and username of the Instagram professional account linked to one of them | To know which account to post to. Instagram's API reaches a professional account through its linked Page; there is no other route that can post a file from this computer |
 | Instagram | — | With `instagram_content_publish`, it uploads a video as a Reel to that account, with a caption |
 | Twitch | Public stream and clip metadata, and public chat messages in public channels | To find moments worth clipping |
+| Kick | Only if you turn it on (`KICK=on`): Kick's public list of its most-watched clips, and the video of a clip the tool cuts from. Nothing is sent to Kick but the request itself; there is no Kick sign-in | To find moments worth clipping |
 
 It does **not** request access to anyone else's account, to direct messages,
 to contacts, to followers' identities, or to anything private.
@@ -83,11 +84,13 @@ The only network connections it makes are directly to the platforms named
 above and to the APIs it has been authorised to use. In full, that is:
 `twitch.tv` and its media hosts (`*.ttvnw.net`), `googleapis.com` and
 `accounts.google.com`, `tiktok.com`, and `facebook.com` and its Instagram
-endpoints.
+endpoints — and, only with `KICK=on`, `kick.com` and its clip host
+(`clips.kick.com`).
 
 Some of those are made on a timer rather than on a click: while it is watching,
 it polls Twitch for who is live, and while it is recording a channel it fetches
-that stream continuously. Nothing is sent anywhere by either.
+that stream continuously. With Kick turned on it also reads Kick's list of
+most-watched clips every few minutes. Nothing is sent anywhere by any of these.
 
 ## Access tokens
 
