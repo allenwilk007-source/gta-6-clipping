@@ -632,7 +632,7 @@ export const INSTAGRAM_HOOK_MAX = 125;
 // when their name is put in front: "kills flamingo" -> "Nick Kills Flamingo".
 // Anything else is a label ("worst ending") and takes a colon instead.
 const OPENS_LIKE_A_VERB =
-  /^(?:is|was|gets?|got|has|had|goes|went|does|did|can'?t|cannot|won'?t|just|finally|almost|actually|really|accidentally|\p{L}{2,}(?:ed|ing)|(?!(?:this|his|its|yes|bus|boss|class|less|loss|mess|miss|pass|press|always|was|is|us|plus|chaos|bonus|status|focus|versus|christmas)\b)\p{L}{3,}[^s]s)\b/iu;
+  /^(?:is|was|gets?|got|has|had|goes|went|does|did|runs|ran|hits|eats|wins|won|dies|buys|says|sees|pays|robs|rams|can'?t|cannot|won'?t|just|finally|almost|actually|really|accidentally|\p{L}{2,}(?:ed|ing)|(?!(?:this|thats|whats|lets|hes|shes|heres|theres|his|its|yes|bus|boss|class|less|loss|mess|miss|pass|press|always|was|is|us|plus|chaos|bonus|status|focus|versus|christmas)\b)\p{L}{3,}[^s]s)\b/iu;
 
 // Twitch categories that are not somewhere a thing can happen "in". With every
 // category watched these now reach the title, and "Swatted Live in Just
@@ -673,17 +673,31 @@ export function eventAbout(written, moment) {
     // "nick kills flamingo" already names him, by the half of the name people
     // actually say. Swap that for the name as the channel spells it, rather
     // than announcing "NickEh30: Nick kills flamingo".
-    const [first, ...rest] = text.split(/\s+/);
-    const said = first.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    // It can be typed as several words — "nick eh 30 cow easter egg" — so
+    // take as many leading words as still spell the start of the name.
+    const words = text.split(/\s+/);
     const full = who.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-    if (said.length >= 3 && full.startsWith(said) && rest.length) out = `${who} ${rest.join(' ')}`;
+    let said = '';
+    let used = 0;
+    for (const word of words) {
+      const next = said + word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      if (!next || !full.startsWith(next)) break;
+      said = next;
+      used += 1;
+    }
+    const rest = words.slice(used);
+    if (said.length >= 3 && rest.length) out = `${who} ${rest.join(' ')}`;
     else if (!mentions(text, who)) {
       out = OPENS_LIKE_A_VERB.test(text) ? `${who} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : `${who}: ${text}`;
     }
   }
   const flatGame = String(game || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
   const flatOut = out.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  if (game && flatGame && !flatOut.includes(flatGame)) out = `${out} in ${game}`;
+  // "playing gta" has already said where, in the half of the game's name
+  // people type; "in GTA 6" after it would say it twice.
+  const shortGame = String(game || '').toLowerCase().split(/[^a-z0-9]+/).find((part) => part.length >= 3) || '';
+  const namesGame = flatOut.includes(flatGame) || (shortGame && new RegExp(`\\b${shortGame}\\b`, 'i').test(out));
+  if (game && flatGame && !namesGame) out = `${out} in ${game}`;
   return out;
 }
 

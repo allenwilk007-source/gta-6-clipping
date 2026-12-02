@@ -212,6 +212,18 @@ describe('a viewer’s title, said as who did what where', () => {
     assert.equal(eventAbout('kai reacts to speed', { broadcaster: 'KaiCenat', game: null }), 'KaiCenat reacts to speed');
   });
 
+  test('the name typed as several words is still one name', () => {
+    assert.equal(eventAbout('nick eh 30 cow easter egg', nick('x')), 'NickEh30 cow easter egg in GTA 6');
+  });
+
+  test('a title that says where in the short form of the game is not told where again', () => {
+    assert.equal(eventAbout('Runs from the coast guard in gta', nick('x')), 'NickEh30 runs from the coast guard in gta');
+  });
+
+  test('"thats" and "whats" end in s without being something he does', () => {
+    assert.equal(eventAbout('Thats tough', nick('x')), 'NickEh30: Thats tough in GTA 6');
+  });
+
   test('a title that already names the streamer and the game is left alone', () => {
     const said = "NickEh30's thoughts on GTA 6 after completing it";
     assert.equal(eventAbout(said, nick('x')), said);
