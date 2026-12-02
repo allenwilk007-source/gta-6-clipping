@@ -36,7 +36,8 @@ import { appendFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { config } from './config.js';
-import { KEEP_SCORE } from './engagement.js';
+import { FLOOR_SCORE, KEEP_SCORE } from './engagement.js';
+import { STRONG_CROWD_POINTS, crowdPoints, postRank } from './evidence.js';
 import * as instagram from './instagram.js';
 import { recopy } from './recopy.js';
 import { probe } from './shortform.js';
@@ -208,7 +209,16 @@ export async function candidates({ store, dir, platform, games = config.games, k
     if (row.status !== 'done' || !row.path) continue;
     const file = basename(row.path);
     if (done.has(file) || !/\.mp4$/.test(file)) continue;
-    if (!Number.isFinite(row.score) || row.score < keep || row.weak === 1) continue;
+    if (!Number.isFinite(row.score) || row.weak === 1) continue;
+    // What viewers did with this moment (see evidence.js). Read before the
+    // keep line, because it moves the line: a moment people clipped and others
+    // watched is let through down to the meter's floor, where one nobody
+    // touched still has to clear the usual bar on the meter alone.
+    const crowd = store.crowdFor
+      ? store.crowdFor({ momentId: row.momentId, vodId: row.vodId, offsetSeconds: row.offsetSeconds })
+      : { clips: 0, clippers: 0, views: 0 };
+    const bar = crowdPoints(crowd.views) >= STRONG_CROWD_POINTS ? Math.min(keep, FLOOR_SCORE) : keep;
+    if (row.score < bar) continue;
     const video = join(dir, file);
     const jsonPath = video.replace(/\.mp4$/, '.json');
     if (!existsSync(video) || !existsSync(jsonPath)) continue;
@@ -233,10 +243,32 @@ export async function candidates({ store, dir, platform, games = config.games, k
       vodId: row.vodId,
       gameId: row.gameId,
     };
-    out.push({ file, video, saved, record, score: row.score, finishedAt: row.finishedAt, momentId: row.momentId });
+    out.push({
+      file,
+      video,
+      saved,
+      record,
+      score: row.score,
+      crowd,
+      rank: postRank({ score: row.score, views: crowd.views }),
+      finishedAt: row.finishedAt,
+      momentId: row.momentId,
+    });
   }
-  return out.sort((a, b) => b.score - a.score || String(b.finishedAt).localeCompare(String(a.finishedAt)));
+  // Best first, where "best" is the meter plus the crowd. The meter alone
+  // chose every short this tool has posted, and over the cut moments whose
+  // outcome is known it ranks them no better than shuffling would.
+  return out.sort(
+    (a, b) => b.rank - a.rank || b.score - a.score || String(b.finishedAt).localeCompare(String(a.finishedAt)),
+  );
 }
+
+/** Why a short is where it is in the queue, for the log line that posts it. */
+const why = (candidate) => {
+  const { views = 0, clippers = 0 } = candidate.crowd || {};
+  const crowd = views > 0 ? `, ${views} clip view${views === 1 ? '' : 's'} from ${clippers} clipper${clippers === 1 ? '' : 's'}` : ', nobody clipped it';
+  return `score ${candidate.score}${crowd}`;
+};
 
 /** Tags that name a game other than the one the short was recorded in. */
 function assertGameMatches(text, game) {
@@ -756,7 +788,7 @@ export class Uploader {
           this.dryRunLog,
           `${JSON.stringify({ at: new Date(this.now()).toISOString(), platform, file: candidate.file, score: candidate.score, ...post })}\n`,
         );
-        this.log(`upload (dry run): would post ${candidate.file} (score ${candidate.score}) to ${adapter.label} as "${post.title}"`);
+        this.log(`upload (dry run): would post ${candidate.file} (${why(candidate)}) to ${adapter.label} as "${post.title}"`);
         return { platform, file: candidate.file, status: 'dry-run', title: post.title };
       }
 
@@ -769,7 +801,7 @@ export class Uploader {
       }
 
       if (!this.store.claimUpload({ file: candidate.file, platform: key, title: post.title, score: candidate.score, at: new Date(this.now()) })) continue;
-      this.log(`upload: posting ${candidate.file} (score ${candidate.score}) to ${adapter.label} as "${post.title}"`);
+      this.log(`upload: posting ${candidate.file} (${why(candidate)}) to ${adapter.label} as "${post.title}"`);
       try {
         const sent = await adapter.send({ token, candidate, post });
         this.store.finishUpload({ file: candidate.file, platform: key, status: 'done', videoId: sent.id, at: new Date(this.now()) });
@@ -868,6 +900,7 @@ export class Uploader {
     return wanted.map((c, i) => ({
       file: c.file,
       score: c.score,
+      crowd: c.crowd || null,
       broadcaster: c.saved.broadcaster || null,
       game: c.saved.game || null,
       title: c.saved.platforms?.[platform]?.split('\n')[0] || c.saved.caption,
@@ -947,6 +980,7 @@ export class Uploader {
       next: next.map((c) => ({
         file: c.file,
         score: c.score,
+        crowd: c.crowd || null,
         title: this.previewTitle(platform, c, avoiding),
       })),
       queued: queue.length,

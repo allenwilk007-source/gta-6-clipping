@@ -8,7 +8,13 @@
 //   * one of your channels — like a channel automation, it clips the channels
 //     you added and nothing else
 //   * a VOD and a position in it — without both there is nothing to cut
-//   * early or fresh only — a flooded moment is already on everyone's feed
+//   * any state — it used to be early or fresh only, on the reasoning that a
+//     moment several people have clipped is already on everyone's feed. That
+//     is true of a feed whose point is being first. Measured on 81,514
+//     moments, the ones that rule refused (three or more clips when first
+//     seen) were 5% of moments and 27% of all the views that followed, and a
+//     seven-clip moment was four times as likely to matter as a one-clip one.
+//     AUTOCLIP_STATES still narrows it for anyone who wants first over best.
 //   * settled — the end of the cut must be SETTLE seconds in the past, or the
 //     archive may not hold it yet. Measured on a live, still-recording
 //     archive: a cut ending 15s behind the live edge came back full length
@@ -32,6 +38,7 @@ import { join, relative, resolve } from 'node:path';
 
 import { config, root } from './config.js';
 import { enqueueClip } from './clipjobs.js';
+import { crowdPoints } from './evidence.js';
 import { captionFor } from './shortform.js';
 
 const HOUR = 3_600_000;
@@ -51,7 +58,7 @@ export function autoclipConfig(source = process.env) {
     // of Warcraft and tagged it #gta6.
     games: [...config.games],
     minScore: num(source.AUTOCLIP_MIN_SCORE, 0),
-    states: String(source.AUTOCLIP_STATES ?? 'early,fresh')
+    states: String(source.AUTOCLIP_STATES ?? 'early,fresh,warm,flooded')
       .split(',')
       .map((state) => state.trim())
       .filter(Boolean),
@@ -181,7 +188,15 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
   const channels = new Set((cfg.channels || []).map(who));
   const games = new Set((cfg.games || []).map(who));
 
-  const ranked = [...moments].sort((a, b) => (b.opportunity ?? 0) - (a.opportunity ?? 0));
+  // Best first, so that when a cap bites it is the weaker moments that lose
+  // out — and "best" is what viewers have already done with the moment, before
+  // it is what the feed thinks of it. Opportunity ranks what nobody else has
+  // yet, by dividing by how many clipped it; taken alone as the order to cut
+  // in, its top twentieth caught winners at 0.4x chance (evidence.js). It
+  // still orders the many moments with no views to tell them apart.
+  const ranked = [...moments].sort(
+    (a, b) => crowdPoints(b.clipViews) - crowdPoints(a.clipViews) || (b.opportunity ?? 0) - (a.opportunity ?? 0),
+  );
 
   for (const moment of ranked) {
     const offset = cutOffset(moment);
