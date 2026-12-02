@@ -185,6 +185,10 @@ export function finishKickMoment(moment, clipsById, { post = 5 } = {}) {
     // clip does, which is where the clipper pressed the button.
     offsetSeconds: 0,
     reactionOffsetSeconds: Math.max(0, Math.round(length - post)),
+    // The clip is the story: all of it, up to the length limit, which keeps
+    // the end (story.js).
+    storyStartSeconds: 0,
+    storyEndSeconds: Math.round(length),
     followers: Number.isFinite(best.followers) ? best.followers : null,
     title: best.title || moment.title || '',
     thumbnail: best.thumbnail_url || moment.thumbnail || null,

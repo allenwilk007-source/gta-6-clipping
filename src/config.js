@@ -162,6 +162,15 @@ export const config = {
   // whole site, plus the channels on the automation list wherever they rank.
   // Each one costs a request a poll; 60 a minute is a small part of the 800
   // Twitch allows.
+  // How long a short is: the whole of what a viewer clipped, within these
+  // bounds (see story.js). STORY=off goes back to a fixed window around the
+  // reaction. `lead` and `tail` are cut as margins and trimmed back to whole
+  // sentences afterwards.
+  story: String(process.env.STORY || '').toLowerCase() !== 'off',
+  storyMin: num(process.env.STORY_MIN_SECONDS, 10),
+  storyMax: num(process.env.STORY_MAX_SECONDS, 90),
+  storyLead: num(process.env.STORY_LEAD_SECONDS, 3),
+  storyTail: num(process.env.STORY_TAIL_SECONDS, 2),
   // Only very popular streamers. A moment from a channel nobody chose by name
   // is cut only if the channel is big: this many people watching live on
   // Twitch, or this many followers on Kick (Kick's clip list does not say who

@@ -41,6 +41,7 @@ import { join, relative, resolve } from 'node:path';
 import { config, everyGame, root } from './config.js';
 import { enqueueClip } from './clipjobs.js';
 import { crowdPoints, titlePoints } from './evidence.js';
+import { storyWindow } from './story.js';
 import { captionFor } from './shortform.js';
 
 const HOUR = 3_600_000;
@@ -121,7 +122,11 @@ export function windowFor(moment, { pre, post } = {}) {
     typeof audio === 'number' &&
     Number.isFinite(audio) &&
     moment?.reactionOffsetSeconds === audio;
-  return fromAudio ? { ...AUDIO_WINDOW, source: 'audio' } : { pre, post, source: 'chat' };
+  if (fromAudio) return { ...AUDIO_WINDOW, source: 'audio' };
+  // A moment viewers clipped is cut to the length of what they clipped. One
+  // only chat found has no such thing to go by and keeps the fixed window.
+  const story = config.story ? storyWindow(moment, cutOffset(moment)) : null;
+  return story || { pre, post, source: 'chat' };
 }
 
 export function cutOffset(moment) {
@@ -410,7 +415,7 @@ export class AutoClipper {
       vodId: moment.vodId,
       url: moment.cutUrl || null,
       offsetSeconds: cut.offsetSeconds,
-      ...(({ pre, post }) => ({ pre, post }))(windowFor(moment, this.cfg)),
+      ...(({ pre, post, story = null }) => ({ pre, post, story }))(windowFor(moment, this.cfg)),
       broadcaster: moment.broadcaster,
       momentId: moment.id,
       dir: this.cfg.workDir,

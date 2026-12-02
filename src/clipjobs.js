@@ -24,6 +24,7 @@
 //   render   the short itself, which checks its own output before it can
 //            reach the ready folder
 
+import { storyTrim } from './story.js';
 import { spokenVerdict } from './decency.js';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
@@ -196,7 +197,24 @@ async function review(job, result, settings) {
     redone: false,
   };
 
-  if (verdict.score < KEEP_SCORE) {
+  // A cut made to the length of a story is not shopped around for a better
+  // thirty seconds — that would throw away the very thing it was cut to keep.
+  // Instead its margins come off, at sentence boundaries where there is a
+  // transcript, and it is scored as what is left.
+  if (job.story) {
+    const from = Math.max(0, job.story.start - result.start);
+    const to = Math.min(length, job.story.end - result.start);
+    const trim = storyTrim(analysis.words, { from, to, duration: length });
+    if (trim && trim.duration > 0 && (trim.start > 0.2 || trim.duration < length - 0.2)) {
+      cut = { ...cut, trim: { start: trim.start, duration: trim.duration }, start: result.start + trim.start, reactionAt: cut.reactionAt - trim.start };
+      verdict = {
+        ...scoreWindow({ ...analysis.measured, words: analysis.words, chat, start: trim.start, end: trim.start + trim.duration, payoffAt: result.offsetSeconds - result.start }),
+        redone: false,
+      };
+      analysis = { ...analysis, words: analysis.words ? shiftWords(analysis.words, trim.start, trim.duration) : null };
+    }
+    verdict.story = { seconds: Math.round(trim?.duration ?? length), snapped: Boolean(trim?.snapped), cutShort: Boolean(job.story.cutShort) };
+  } else if (verdict.score < KEEP_SCORE) {
     const before = verdict.score;
     job.message = `scored ${before}, under ${KEEP_SCORE}: re-cutting a wider window`;
     try {
@@ -353,6 +371,7 @@ function pump() {
 export function enqueueClip({
   vodId,
   url = null,
+  story = null,
   offsetSeconds,
   pre,
   post,
@@ -369,6 +388,7 @@ export function enqueueClip({
     state: 'queued',
     vodId,
     url,
+    story,
     offsetSeconds,
     pre,
     post,

@@ -11,6 +11,7 @@
 // The second number is the one nothing else in the market shows.
 
 import { gameAt } from './archive.js';
+import { storyOf } from './story.js';
 
 const round = (value, places = 2) => {
   const factor = 10 ** places;
@@ -79,6 +80,10 @@ function buildMoment(clips, basis) {
     gameId: first.game_id || null,
     offsetSeconds,
     reactionOffsetSeconds,
+    // Where the idea starts and ends, as the clip people watched most framed
+    // it (story.js). Null when no clip says where in the recording it sits.
+    storyStartSeconds: storyOf(clips)?.start ?? null,
+    storyEndSeconds: storyOf(clips)?.end ?? null,
     saturation: clips.length,
     uniqueClippers: new Set(clips.map((c) => c.creator_name).filter(Boolean)).size,
     firstClipper: first.creator_name || null,
