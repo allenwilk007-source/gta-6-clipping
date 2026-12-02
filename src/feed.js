@@ -456,6 +456,7 @@ export class Feed {
         title: stream.title,
         viewers: stream.viewer_count,
         game: stream.game_name || null,
+        language: stream.language || null,
         vodId: known && known.startedAt === stream.started_at ? known.vodId : null,
       });
     }

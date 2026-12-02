@@ -24,6 +24,7 @@
 //   render   the short itself, which checks its own output before it can
 //            reach the ready folder
 
+import { spokenLanguageVerdict } from './language.js';
 import { storyTrim } from './story.js';
 import { spokenVerdict } from './decency.js';
 import { randomUUID } from 'node:crypto';
@@ -237,6 +238,14 @@ async function review(job, result, settings) {
   }
 
   verdict.weak = verdict.score < FLOOR_SCORE;
+
+  // What was said has to be in a language the channel is for (language.js).
+  // Only held against a cut whose language nothing vouched for beforehand.
+  const tongue = spokenLanguageVerdict({ unclear: Boolean(analysis.unclear), language: job.short.moment?.language });
+  if (!tongue.ok) {
+    verdict.weak = true;
+    verdict.reasons = [`not for this channel — ${tongue.why}`, ...(verdict.reasons || [])];
+  }
 
   // A Kick cut is also judged on what was said in it (decency.js). A cut that
   // fails is marked weak, which is the mark the uploader already refuses, and

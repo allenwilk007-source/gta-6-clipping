@@ -1,0 +1,98 @@
+// English only (or whichever languages the channel is for).
+//
+// With every category watched and Kick's list read, most of what turns up is
+// not in English: of the ten best candidates on 2 December 2026, four were
+// Turkish or Portuguese. A clip in another language is not a worse clip. It is
+// just not for this channel — and its title, put through a caption font that
+// draws Latin letters, arrives as scraps.
+//
+// Three readings, in the order of how much each can be trusted:
+//
+//   1. What Twitch says. Every Twitch clip and stream carries the language
+//      the broadcaster set. When that is known, it decides, before anything
+//      is cut.
+//   2. What the title looks like, for a source that says nothing (Kick has no
+//      language on a clip). Only obvious cases: another script, or words that
+//      are not English words. "McGregor sait" gets past this, and is meant
+//      to — guessing harder would start refusing English.
+//   3. What was actually said, after cutting. The speech model here is
+//      English-only and does not refuse other languages; it invents English.
+//      But it is unsure when it does: measured on live streams, its mean word
+//      confidence was 0.70-0.82 on five English streamers, 0.50 on Spanish and
+//      0.45 on German (see MIN_SPEECH_CONFIDENCE). So a cut whose speech comes
+//      back "too unclear" from a source of unknown language is held back.
+//
+// The third reading is not held against a clip Twitch already said was in a
+// wanted language: an English streamer shouting over gunfire is unclear too,
+// and that is not a reason to lose the clip.
+
+import { config } from './config.js';
+
+const base = (tag) => String(tag || '').toLowerCase().split(/[-_]/)[0];
+
+/** The languages a channel is for, as a set of base tags; empty means any. */
+export function wantedLanguages(list = config.languages) {
+  return new Set((list || []).map(base).filter((tag) => tag && tag !== '*' && tag !== 'all' && tag !== 'any'));
+}
+
+/** The language most of a moment's clips were broadcast in, or null. */
+export function languageOf(clips) {
+  const count = new Map();
+  for (const clip of clips || []) {
+    const tag = base(clip?.language);
+    if (tag) count.set(tag, (count.get(tag) || 0) + 1);
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+}
+
+// Words that are common in another language and are not English words. Kept
+// to ones with no English meaning, so "la" and "de" (names, places) and "no"
+// are deliberately absent.
+const NOT_ENGLISH_WORDS = new RegExp(
+  '(?<![\\p{L}\\p{N}])(?:' +
+    'que|não|nao|pra|você|voce|isso|aqui|muito|obrigado|kkk+|' + // Portuguese
+    'pero|muy|porque|qué|esto|está|jaja+|jsjs+|' + // Spanish
+    'und|nicht|ist|ich|auf|' + // German
+    'avec|c\'est|très|merci|' + // French
+    'bir|çok|değil|için|' + // Turkish
+    'się|dla|nie' + // Polish
+    ')(?![\\p{L}\\p{N}])',
+  'iu',
+);
+const ACCENTS = /[ãõçğışöüñáéíóúâêôàèìòùäëï¿¡ß]/i;
+
+/** True when a title is plainly not in English. Not a language detector. */
+export function looksForeign(text) {
+  const title = String(text || '');
+  const letters = title.match(/\p{L}/gu) || [];
+  if (letters.length < 3) return false;
+  const latin = letters.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+  if (latin < letters.length * 0.7) return true;
+  return ACCENTS.test(title) || NOT_ENGLISH_WORDS.test(title);
+}
+
+/**
+ * Whether a moment may be cut, on language. `{ ok: true }` or `{ ok: false,
+ * why }`. A moment whose language is known is judged on that alone.
+ */
+export function languageVerdict(moment, wanted = wantedLanguages()) {
+  if (!wanted.size) return { ok: true, why: null };
+  const known = base(moment?.language);
+  if (known) return wanted.has(known) ? { ok: true, why: null } : { ok: false, why: `broadcast in "${known}"` };
+  // Only English can be told from a title here; for a channel in another
+  // language there is nothing to check a title against.
+  if (wanted.has('en') && wanted.size === 1 && looksForeign(moment?.title)) return { ok: false, why: 'title is not in English' };
+  return { ok: true, why: null };
+}
+
+/**
+ * After the cut: whether what was said can be taken as being in a wanted
+ * language. `unclear` is the speech model saying it could not follow.
+ */
+export function spokenLanguageVerdict({ unclear = false, language = null } = {}, wanted = wantedLanguages()) {
+  if (!wanted.size || !wanted.has('en')) return { ok: true, why: null };
+  if (!unclear) return { ok: true, why: null };
+  // Twitch vouched for it: unclear English is still English.
+  if (wanted.has(base(language))) return { ok: true, why: null };
+  return { ok: false, why: 'the speech could not be followed as English' };
+}

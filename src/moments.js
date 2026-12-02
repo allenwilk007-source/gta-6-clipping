@@ -11,6 +11,7 @@
 // The second number is the one nothing else in the market shows.
 
 import { gameAt } from './archive.js';
+import { languageOf } from './language.js';
 import { storyOf } from './story.js';
 
 const round = (value, places = 2) => {
@@ -91,6 +92,8 @@ function buildMoment(clips, basis) {
     lastClipAt: new Date(lastAt).toISOString(),
     spanMinutes: round((lastAt - firstAt) / 60000),
     clipViews: clips.reduce((total, c) => total + (c.view_count || 0), 0),
+    // The language the broadcaster set, as Twitch reports it on each clip.
+    language: languageOf(clips),
     title: first.title || '',
     thumbnail: first.thumbnail_url || null,
     exampleClipUrl: first.url || null,
@@ -206,6 +209,7 @@ export function chatCandidateMoments(candidates, { channels = new Map() } = {}) 
       // Read off the recording's chapters at the moment's own second, so a
       // streamer who switched games an hour ago is judged on the game now.
       game: gameAt(channel?.chapters, offsetSeconds) ?? channel?.game ?? null,
+      language: channel?.language || null,
       offsetEstimated: true,
       saturation: 0,
       uniqueClippers: 0,

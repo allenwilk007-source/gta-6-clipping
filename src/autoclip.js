@@ -7,6 +7,8 @@
 //
 //   * one of your channels — like a channel automation, it clips the channels
 //     you added and nothing else
+//   * the right language — English unless LANGUAGES says otherwise; Twitch's
+//     own label decides where there is one, the title where there is not
 //   * popular — when no channel list narrows it, only channels with a big live
 //     audience (Twitch) or a big following (Kick) are cut
 //   * a VOD and a position in it — without both there is nothing to cut
@@ -41,6 +43,7 @@ import { join, relative, resolve } from 'node:path';
 import { config, everyGame, root } from './config.js';
 import { enqueueClip } from './clipjobs.js';
 import { crowdPoints, titlePoints } from './evidence.js';
+import { languageVerdict, wantedLanguages } from './language.js';
 import { storyWindow } from './story.js';
 import { captionFor } from './shortform.js';
 
@@ -84,6 +87,7 @@ export function autoclipConfig(source = process.env) {
     settleSeconds: num(source.AUTOCLIP_SETTLE_SECONDS, 30),
     maxAgeMinutes: num(source.AUTOCLIP_MAX_AGE_MINUTES, 20),
     kickMaxAgeHours: num(source.KICK_MAX_AGE_HOURS, 36),
+    languages: source.LANGUAGES !== undefined ? String(source.LANGUAGES).split(',').map((tag) => tag.trim().toLowerCase()).filter(Boolean) : [...config.languages],
     minViewers: num(source.POPULAR_MIN_VIEWERS, config.popularMinViewers),
     minKickFollowers: num(source.POPULAR_MIN_KICK_FOLLOWERS, config.popularMinKickFollowers),
     dedupeSeconds: num(source.AUTOCLIP_DEDUPE_SECONDS, 45),
@@ -214,6 +218,7 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
   const channels = new Set((cfg.channels || []).map(who));
   // "Every game" is no filter at all: an empty set skips both game rules.
   const games = new Set(everyGame(cfg.games || []) ? [] : (cfg.games || []).map(who));
+  const languages = wantedLanguages(cfg.languages || []);
 
   // Best first, so that when a cap bites it is the weaker moments that lose
   // out — and "best" is what viewers have already done with the moment, before
@@ -238,6 +243,9 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
     // With no list, anybody on the site can turn up here, so only the big
     // ones are taken. A listed channel was chosen by name and is not asked.
     else if (!channels.size && !popularEnough(moment, cfg)) skip('not-popular');
+    // Asked of every channel, listed or not: this is about who the shorts are
+    // for, not about who was chosen to watch.
+    else if (!languageVerdict(moment, languages).ok) skip('language');
     // Before the game rules: a channel with no recording has no chapters
     // either, and counting that as an unreadable game made a quiet stretch of
     // subscriber-only channels look like a broken collector. "unknown-game"
@@ -290,6 +298,7 @@ const snapshotOf = (moment) => ({
   broadcaster: moment.broadcaster,
   vodId: moment.vodId,
   platform: moment.platform || null,
+  language: moment.language || null,
   link: moment.link || null,
   title: moment.title,
   game: moment.game || null,

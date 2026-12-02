@@ -162,6 +162,12 @@ export const config = {
   // whole site, plus the channels on the automation list wherever they rank.
   // Each one costs a request a poll; 60 a minute is a small part of the 800
   // Twitch allows.
+  // The languages this channel is for. English unless told otherwise;
+  // LANGUAGES=* takes anything (see language.js).
+  languages: String(process.env.LANGUAGES ?? 'en')
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean),
   // How long a short is: the whole of what a viewer clipped, within these
   // bounds (see story.js). STORY=off goes back to a fixed window around the
   // reaction. `lead` and `tail` are cut as margins and trimmed back to whole

@@ -1307,6 +1307,9 @@ export async function speechIn(input, settings = shortformConfig()) {
     return {
       words: null,
       speechError: `speech too unclear to subtitle (confidence ${check.confidence.toFixed(2)}, probably not English)`,
+      // Said as a fact as well as a sentence, so nothing has to read the
+      // sentence to know.
+      unclear: true,
     };
   }
   return { words, speechError: null };
