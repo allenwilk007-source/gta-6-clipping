@@ -31,7 +31,7 @@ const any = (words) => new RegExp(`\\b(?:${words})\\b`, 'i');
 const SLUR = /\bn+[i1!]+gg+(?:a|ah|as|az|er|ers|uh)?\b|\bf+[a@]+gg+(?:ot|ots|s|y)?\b|\bretard(?:ed|s)?\b|\btrann(?:y|ies)\b|\bk[i1]ke+s?\b|\bsp[i1]c+s?\b|\bch[i1]nks?\b/i;
 
 const SEXUAL = any(
-  'sex|sexy|sexual|nude|nudes|naked|nsfw|porn\\w*|onlyfans|boobs?|tits?|titties|nipples?|booty|thong|twerk\\w*|' +
+  'sex|sexy|sexual|nude|nudes|naked|nsfw|porn\\w*|onlyfans|boobs?|boobies?|tits?|titties|nipples?|booty|thong|twerk\\w*|' +
     'strip(?:s|ping|per|pers)?|strip ?club|lap ?dance|dick|cock|penis|pussy|vagina|horny|orgasm\\w*|moan\\w*|blowjob|handjob|' +
     'cum|cumming|jerk(?:s|ing)? off|masturbat\\w*|fetish|bdsm|milf|hooker|prostitut\\w*|gyat+|18\\+',
 );

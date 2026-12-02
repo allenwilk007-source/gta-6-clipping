@@ -371,6 +371,8 @@ const BOT_WORDS = new Set(
    daily random today yesterday here this that it by of the a an and on in to`.split(/\s+/),
 );
 
+const GAME_NAME_WORDS = new Set('grand theft auto vi gta fortnite at game games'.split(' '));
+
 /**
  * True when a clip title is boilerplate rather than something written about
  * this moment. Digits and the streamer's own name count as filler: "ohnePixel
@@ -380,7 +382,17 @@ export function isBoilerplateTitle(text, broadcaster = '') {
   const name = String(broadcaster).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   const words = String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (!words.length) return true;
-  return words.every((word) => BOT_WORDS.has(word) || /^\d+$/.test(word) || (name && word === name));
+  // A bot's serial number ("91e5e8"), a position in the stream ("4h1m43s") and
+  // the words of the game's own name are filler too: "Grand Theft Auto VI clip
+  // at 4h1m43s" and "dinicetea - Highlight 91e5e8 Part 02" describe nothing.
+  const filler = (word) =>
+    BOT_WORDS.has(word) ||
+    /^\d+$/.test(word) ||
+    /^(?=.*\d)[0-9a-f]{5,}$/.test(word) ||
+    /^(?:\d+h)?\d+m\d+s$/.test(word) ||
+    GAME_NAME_WORDS.has(word) ||
+    (name && word === name);
+  return words.every(filler);
 }
 
 const sameTitle = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -550,6 +562,11 @@ export function writtenTitle(moment, { mild = true } = {}) {
   if (isBoilerplateTitle(raw, moment?.broadcaster)) return null;
   const written = withoutEmoji(cleanCaption(raw));
   if (written.split(/\s+/).length < 2) return null;
+  // The cleaner drops every script the caption font cannot draw. A Russian
+  // title comes out of it as "6 2.0, ?" — the digits and punctuation that were
+  // left — and that is not a shorter title, it is no title.
+  const letters = (text) => (String(text).match(/\p{L}/gu) || []).length;
+  if (letters(written) < letters(raw) * 0.7) return null;
   // Two words that carry something. "throw it" and "more on" are two words and
   // say nothing; they used to pass, and a title is the wrong place to find out.
   const carrying = written

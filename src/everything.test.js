@@ -269,6 +269,21 @@ describe('what counts as a title somebody wrote', () => {
     for (const title of ['kills sheep', 'worst ending', 'life alert', '6 stars']) assert.ok(writtenTitle(m(title)), title);
   });
 
+  test('a bot’s numbering is not a description', () => {
+    assert.equal(writtenTitle({ title: 'dinicetea - Highlight 91e5e8 Part 02', source: 'clips', broadcaster: 'DinIceTea' }), null);
+    assert.equal(writtenTitle({ title: 'Grand Theft Auto VI clip at 4h1m43s', source: 'clips', broadcaster: 'Rubius' }), null);
+    // A real word saves it, and so does a number that means something.
+    assert.ok(writtenTitle(m('highlight of the bank robbery')));
+    assert.ok(writtenTitle(m('128 hours later')));
+  });
+
+  test('a title in a script the font cannot draw is no title, not a scrap of one', () => {
+    assert.equal(writtenTitle(m('ОБНОВЛЕННАЯ ГТА 6 ЧОЧОЧОЧ ПАТЧ 2.0, ЛЮСИЯ ТЕПЕРЬ МУЖИК?')), null);
+    assert.equal(writtenTitle(m('هههههههههههههه ههههه')), null);
+    // Accented Latin is drawable and stays.
+    assert.ok(writtenTitle(m('Forzando caída de la silla')));
+  });
+
   test('a stream title with a day in words is still a stream title', () => {
     assert.equal(writtenTitle(m('FAMILY FRIENDLY GTA 6! (Final Day)')), null);
     assert.equal(writtenTitle(m('GTA 6 launch day lets go')), null);

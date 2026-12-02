@@ -43,6 +43,7 @@ describe('before a Kick clip is cut', () => {
 
   test('the title a viewer typed is read', () => {
     assert.match(clipVerdict(clip({ title: 'she starts twerking on stream' })).why, /title: sexual/);
+    assert.match(clipVerdict(clip({ title: 'boobies trap' })).why, /title: sexual/);
     assert.match(clipVerdict(clip({ title: 'he says the n1gga word' })).why, /title: a slur/);
     assert.match(clipVerdict(clip({ title: 'talks about his suicide attempt' })).why, /title: serious harm/);
   });
