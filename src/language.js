@@ -22,6 +22,9 @@
 //      0.45 on German (see MIN_SPEECH_CONFIDENCE). So a cut whose speech comes
 //      back "too unclear" from a source of unknown language is held back.
 //
+//      So is one in which fewer than ten words were said: silence, or a line
+//      of the game's dialogue, proves nothing about the streamer.
+//
 // The third reading is not held against a clip Twitch already said was in a
 // wanted language: an English streamer shouting over gunfire is unclear too,
 // and that is not a reason to lose the clip.
@@ -89,10 +92,21 @@ export function languageVerdict(moment, wanted = wantedLanguages()) {
  * After the cut: whether what was said can be taken as being in a wanted
  * language. `unclear` is the speech model saying it could not follow.
  */
-export function spokenLanguageVerdict({ unclear = false, language = null } = {}, wanted = wantedLanguages()) {
+export function spokenLanguageVerdict({ unclear = false, language = null, words = null } = {}, wanted = wantedLanguages()) {
   if (!wanted.size || !wanted.has('en')) return { ok: true, why: null };
-  if (!unclear) return { ok: true, why: null };
   // Twitch vouched for it: unclear English is still English.
   if (wanted.has(base(language))) return { ok: true, why: null };
-  return { ok: false, why: 'the speech could not be followed as English' };
+  if (unclear) return { ok: false, why: 'the speech could not be followed as English' };
+  // Followed, but hardly anything was said: there is nothing to tell the
+  // language by. Found on real cuts — a Portuguese streamer's clip in which
+  // the only speech was eight words of the game's own English dialogue, and
+  // another with no speech at all, both passed. `words` is null when no
+  // transcript was made, which says nothing either way.
+  if (Array.isArray(words) && words.length < MIN_WORDS_TO_TELL) {
+    return { ok: false, why: `too little speech to tell the language (${words.length} word${words.length === 1 ? '' : 's'})` };
+  }
+  return { ok: true, why: null };
 }
+
+/** Fewer transcribed words than this, and the language cannot be told. */
+export const MIN_WORDS_TO_TELL = 10;

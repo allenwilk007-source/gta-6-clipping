@@ -241,7 +241,7 @@ async function review(job, result, settings) {
 
   // What was said has to be in a language the channel is for (language.js).
   // Only held against a cut whose language nothing vouched for beforehand.
-  const tongue = spokenLanguageVerdict({ unclear: Boolean(analysis.unclear), language: job.short.moment?.language });
+  const tongue = spokenLanguageVerdict({ unclear: Boolean(analysis.unclear), language: job.short.moment?.language, words: analysis.words });
   if (!tongue.ok) {
     verdict.weak = true;
     verdict.reasons = [`not for this channel — ${tongue.why}`, ...(verdict.reasons || [])];

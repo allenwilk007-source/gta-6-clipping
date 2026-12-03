@@ -76,6 +76,21 @@ describe('what was said, after the cut', () => {
     assert.equal(spokenLanguageVerdict({ unclear: true, language: 'en' }, EN).ok, true);
   });
 
+  test('hardly any speech, from a source nothing vouched for, is held back too', () => {
+    const said = (n) => Array.from({ length: n }, () => ({ word: 'who', probability: 0.9 }));
+    // Real: a Portuguese streamer, and all that was said was the game's line
+    // "Who the hell do you think you are?" Another had no speech at all.
+    assert.deepEqual(spokenLanguageVerdict({ words: said(8), language: null }, EN), { ok: false, why: 'too little speech to tell the language (8 words)' });
+    assert.equal(spokenLanguageVerdict({ words: [], language: null }, EN).ok, false);
+    assert.equal(spokenLanguageVerdict({ words: said(20), language: null }, EN).ok, true);
+  });
+
+  test('but not when Twitch vouched for it, or when no transcript was made at all', () => {
+    assert.equal(spokenLanguageVerdict({ words: [], language: 'en' }, EN).ok, true);
+    assert.equal(spokenLanguageVerdict({ words: null, language: null }, EN).ok, true);
+    assert.equal(spokenLanguageVerdict({ words: [], language: null }, wantedLanguages(['*'])).ok, true);
+  });
+
   test('speech it followed is fine, and so is any speech when any language is wanted', () => {
     assert.equal(spokenLanguageVerdict({ unclear: false, language: null }, EN).ok, true);
     assert.equal(spokenLanguageVerdict({ unclear: true, language: null }, wantedLanguages(['*'])).ok, true);
