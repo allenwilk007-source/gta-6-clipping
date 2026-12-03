@@ -26,7 +26,7 @@
 
 import { spokenLanguageVerdict } from './language.js';
 import { storyTrim } from './story.js';
-import { spokenVerdict } from './decency.js';
+import { isRealLife, spokenVerdict } from './decency.js';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { basename, extname, join, relative } from 'node:path';
@@ -241,7 +241,13 @@ async function review(job, result, settings) {
 
   // What was said has to be in a language the channel is for (language.js).
   // Only held against a cut whose language nothing vouched for beforehand.
-  const tongue = spokenLanguageVerdict({ unclear: Boolean(analysis.unclear), language: job.short.moment?.language, words: analysis.words });
+  const tongue = spokenLanguageVerdict({
+    unclear: Boolean(analysis.unclear),
+    language: job.short.moment?.language,
+    words: analysis.words,
+    confidence: analysis.confidence,
+    realLife: isRealLife(job.short.moment?.game),
+  });
   if (!tongue.ok) {
     verdict.weak = true;
     verdict.reasons = [`not for this channel — ${tongue.why}`, ...(verdict.reasons || [])];
@@ -251,7 +257,8 @@ async function review(job, result, settings) {
   // fails is marked weak, which is the mark the uploader already refuses, and
   // the reason is put first so the panel says why and not only "weak".
   if (job.short.moment?.platform === 'kick') {
-    const spoken = spokenVerdict(analysis.words, { seconds: length });
+    // Speech too unclear to subtitle is still listened to for what it may hold.
+    const spoken = spokenVerdict(analysis.words || analysis.rough, { seconds: length });
     verdict.spoken = { ok: spoken.ok, heard: spoken.heard, swears: spoken.swears };
     if (!spoken.ok) {
       verdict.weak = true;

@@ -91,6 +91,17 @@ describe('what was said, after the cut', () => {
     assert.equal(spokenLanguageVerdict({ words: [], language: null }, wantedLanguages(['*'])).ok, true);
   });
 
+  test('a real-life cut is held to a lower bar, and only just', () => {
+    // Real: two English street clips on Kick at 0.56 and 0.51; Spanish at 0.50.
+    assert.equal(spokenLanguageVerdict({ unclear: true, confidence: 0.56, realLife: true }, EN).ok, true);
+    assert.equal(spokenLanguageVerdict({ unclear: true, confidence: 0.51, realLife: true }, EN).ok, true);
+    assert.equal(spokenLanguageVerdict({ unclear: true, confidence: 0.5, realLife: true }, EN).ok, false);
+    assert.equal(spokenLanguageVerdict({ unclear: true, confidence: 0.2, realLife: true }, EN).ok, false);
+    // A game is still held to the full bar, and so is a cut with no number.
+    assert.equal(spokenLanguageVerdict({ unclear: true, confidence: 0.56, realLife: false }, EN).ok, false);
+    assert.equal(spokenLanguageVerdict({ unclear: true, realLife: true }, EN).ok, false);
+  });
+
   test('speech it followed is fine, and so is any speech when any language is wanted', () => {
     assert.equal(spokenLanguageVerdict({ unclear: false, language: null }, EN).ok, true);
     assert.equal(spokenLanguageVerdict({ unclear: true, language: null }, wantedLanguages(['*'])).ok, true);

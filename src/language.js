@@ -92,10 +92,14 @@ export function languageVerdict(moment, wanted = wantedLanguages()) {
  * After the cut: whether what was said can be taken as being in a wanted
  * language. `unclear` is the speech model saying it could not follow.
  */
-export function spokenLanguageVerdict({ unclear = false, language = null, words = null } = {}, wanted = wantedLanguages()) {
+export function spokenLanguageVerdict({ unclear = false, language = null, words = null, confidence = null, realLife = false } = {}, wanted = wantedLanguages()) {
   if (!wanted.size || !wanted.has('en')) return { ok: true, why: null };
   // Twitch vouched for it: unclear English is still English.
   if (wanted.has(base(language))) return { ok: true, why: null };
+  // Out of doors, English is unclear as well: a street, a crowd, three people
+  // talking at once. The bar is lower there, and it is a narrow one — see
+  // REAL_LIFE_MIN_CONFIDENCE.
+  if (unclear && realLife && Number.isFinite(confidence) && confidence > REAL_LIFE_MIN_CONFIDENCE) return { ok: true, why: null };
   if (unclear) return { ok: false, why: 'the speech could not be followed as English' };
   // Followed, but hardly anything was said: there is nothing to tell the
   // language by. Found on real cuts — a Portuguese streamer's clip in which
@@ -107,6 +111,20 @@ export function spokenLanguageVerdict({ unclear = false, language = null, words 
   }
   return { ok: true, why: null };
 }
+
+/**
+ * The bar for a real-life cut of unknown language, in place of the 0.6 that
+ * everything else is held to. Chosen by the owner knowing how little room there
+ * is: the two English real-life cuts measured came back at 0.56 and 0.51, and
+ * Spanish streams at 0.50 and 0.45. A cut has to be above this, not at it. Some
+ * Spanish will get through, and some English will not.
+ *
+ * And the number is not steady. On speech the model cannot follow, the same
+ * file gave 0.22, 0.32 and 0.49 on three runs (Spanish), and 0.51 then 0.45
+ * (the second English one). Near this bar, which side a cut lands on is partly
+ * luck.
+ */
+export const REAL_LIFE_MIN_CONFIDENCE = 0.5;
 
 /** Fewer transcribed words than this, and the language cannot be told. */
 export const MIN_WORDS_TO_TELL = 10;

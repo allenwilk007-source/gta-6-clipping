@@ -1310,6 +1310,10 @@ export async function speechIn(input, settings = shortformConfig()) {
       // Said as a fact as well as a sentence, so nothing has to read the
       // sentence to know.
       unclear: true,
+      // How unsure, and what it thought it heard: not fit to subtitle, but
+      // enough to listen for a slur in (clipjobs.js).
+      confidence: check.confidence,
+      rough: words,
     };
   }
   return { words, speechError: null };

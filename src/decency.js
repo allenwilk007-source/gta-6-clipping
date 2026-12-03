@@ -61,6 +61,9 @@ export const ADULT_CATEGORIES = /slots|casino|gambl|poker|betting|roulette|black
 // Categories where what happens, happens to a real person.
 const REAL_LIFE_CATEGORIES = /^(?:just chatting|irl|special events|travel & outdoors|talk shows & podcasts|politics|fitness & health|food & drink|sports|music)$/i;
 
+/** True for a category that is a person's life and not a game. */
+export const isRealLife = (category) => REAL_LIFE_CATEGORIES.test(String(category || '').trim());
+
 /**
  * What is wrong with a piece of text, as a short reason, or null if nothing.
  * `realLife` adds the list that only counts when the clip is of a person's life
