@@ -24,6 +24,9 @@
 //   render   the short itself, which checks its own output before it can
 //            reach the ready folder
 
+import { spokenLanguageVerdict } from './language.js';
+import { storyTrim } from './story.js';
+import { isRealLife, spokenVerdict } from './decency.js';
 import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { basename, extname, join, relative } from 'node:path';
@@ -127,6 +130,7 @@ async function cutWindow(job, { pre, post, onProgress = () => {}, onRetry = () =
     () =>
       cutChecked({
         vodId: job.vodId,
+        url: job.url,
         offsetSeconds: job.offsetSeconds,
         pre,
         post,
@@ -194,7 +198,24 @@ async function review(job, result, settings) {
     redone: false,
   };
 
-  if (verdict.score < KEEP_SCORE) {
+  // A cut made to the length of a story is not shopped around for a better
+  // thirty seconds — that would throw away the very thing it was cut to keep.
+  // Instead its margins come off, at sentence boundaries where there is a
+  // transcript, and it is scored as what is left.
+  if (job.story) {
+    const from = Math.max(0, job.story.start - result.start);
+    const to = Math.min(length, job.story.end - result.start);
+    const trim = storyTrim(analysis.words, { from, to, duration: length });
+    if (trim && trim.duration > 0 && (trim.start > 0.2 || trim.duration < length - 0.2)) {
+      cut = { ...cut, trim: { start: trim.start, duration: trim.duration }, start: result.start + trim.start, reactionAt: cut.reactionAt - trim.start };
+      verdict = {
+        ...scoreWindow({ ...analysis.measured, words: analysis.words, chat, start: trim.start, end: trim.start + trim.duration, payoffAt: result.offsetSeconds - result.start }),
+        redone: false,
+      };
+      analysis = { ...analysis, words: analysis.words ? shiftWords(analysis.words, trim.start, trim.duration) : null };
+    }
+    verdict.story = { seconds: Math.round(trim?.duration ?? length), snapped: Boolean(trim?.snapped), cutShort: Boolean(job.story.cutShort) };
+  } else if (verdict.score < KEEP_SCORE) {
     const before = verdict.score;
     job.message = `scored ${before}, under ${KEEP_SCORE}: re-cutting a wider window`;
     try {
@@ -217,6 +238,35 @@ async function review(job, result, settings) {
   }
 
   verdict.weak = verdict.score < FLOOR_SCORE;
+
+  // What was said has to be in a language the channel is for (language.js).
+  // Only held against a cut whose language nothing vouched for beforehand.
+  const tongue = spokenLanguageVerdict({
+    unclear: Boolean(analysis.unclear),
+    language: job.short.moment?.language,
+    words: analysis.words,
+    confidence: analysis.confidence,
+    realLife: isRealLife(job.short.moment?.game),
+  });
+  if (!tongue.ok) {
+    verdict.weak = true;
+    verdict.reasons = [`not for this channel — ${tongue.why}`, ...(verdict.reasons || [])];
+  }
+
+  // A Kick cut is also judged on what was said in it (decency.js). A cut that
+  // fails is marked weak, which is the mark the uploader already refuses, and
+  // the reason is put first so the panel says why and not only "weak".
+  if (job.short.moment?.platform === 'kick') {
+    // Speech too unclear to subtitle is still listened to for what it may hold.
+    const spoken = spokenVerdict(analysis.words || analysis.rough, { seconds: length });
+    verdict.spoken = { ok: spoken.ok, heard: spoken.heard, swears: spoken.swears };
+    if (!spoken.ok) {
+      verdict.weak = true;
+      verdict.reasons = [`not fit to post — ${spoken.why}`, ...(verdict.reasons || [])];
+    } else if (!spoken.heard) {
+      verdict.reasons = [...(verdict.reasons || []), 'no transcript, so what was said was not checked'];
+    }
+  }
   return { cut, analysis, verdict };
 }
 
@@ -336,6 +386,8 @@ function pump() {
 /** Throws on bad input (the caller turns that into a 400) rather than queueing junk. */
 export function enqueueClip({
   vodId,
+  url = null,
+  story = null,
   offsetSeconds,
   pre,
   post,
@@ -351,6 +403,8 @@ export function enqueueClip({
     id: randomUUID(),
     state: 'queued',
     vodId,
+    url,
+    story,
     offsetSeconds,
     pre,
     post,

@@ -11,6 +11,8 @@
 // The second number is the one nothing else in the market shows.
 
 import { gameAt } from './archive.js';
+import { languageOf } from './language.js';
+import { storyOf } from './story.js';
 
 const round = (value, places = 2) => {
   const factor = 10 ** places;
@@ -79,6 +81,10 @@ function buildMoment(clips, basis) {
     gameId: first.game_id || null,
     offsetSeconds,
     reactionOffsetSeconds,
+    // Where the idea starts and ends, as the clip people watched most framed
+    // it (story.js). Null when no clip says where in the recording it sits.
+    storyStartSeconds: storyOf(clips)?.start ?? null,
+    storyEndSeconds: storyOf(clips)?.end ?? null,
     saturation: clips.length,
     uniqueClippers: new Set(clips.map((c) => c.creator_name).filter(Boolean)).size,
     firstClipper: first.creator_name || null,
@@ -86,6 +92,8 @@ function buildMoment(clips, basis) {
     lastClipAt: new Date(lastAt).toISOString(),
     spanMinutes: round((lastAt - firstAt) / 60000),
     clipViews: clips.reduce((total, c) => total + (c.view_count || 0), 0),
+    // The language the broadcaster set, as Twitch reports it on each clip.
+    language: languageOf(clips),
     title: first.title || '',
     thumbnail: first.thumbnail_url || null,
     exampleClipUrl: first.url || null,
@@ -201,6 +209,7 @@ export function chatCandidateMoments(candidates, { channels = new Map() } = {}) 
       // Read off the recording's chapters at the moment's own second, so a
       // streamer who switched games an hour ago is judged on the game now.
       game: gameAt(channel?.chapters, offsetSeconds) ?? channel?.game ?? null,
+      language: channel?.language || null,
       offsetEstimated: true,
       saturation: 0,
       uniqueClippers: 0,
@@ -240,6 +249,8 @@ export function mergeChatCandidates(
 ) {
   const byBroadcaster = new Map();
   for (const moment of clipMoments) {
+    // A chat spike is on Twitch; a Kick moment of the same name is not its match.
+    if (String(moment.broadcasterId || '').startsWith('kick:')) continue;
     const key = (moment.broadcaster || '').toLowerCase();
     if (!byBroadcaster.has(key)) byBroadcaster.set(key, []);
     byBroadcaster.get(key).push(moment);
@@ -342,7 +353,11 @@ export function scoreMoments(
       // For a moment chat nominated, the snapshot AT THE PEAK is the evidence
       // that put it on screen. The live bucket may already have gone quiet,
       // and showing that would make the row look like it was never justified.
-      const chat = moment.chatCandidate?.chat || chatSpikes.get(login) || null;
+      // Twitch chat says nothing about a Kick stream, and several streamers are
+      // on both sites under one name: without this an xQc clip from Kick would
+      // be scored on what xQc's Twitch chat happened to be doing.
+      const elsewhere = String(moment.broadcasterId || '').startsWith('kick:');
+      const chat = moment.chatCandidate?.chat || (elsewhere ? null : chatSpikes.get(login)) || null;
       const chatZ = chat && Number.isFinite(chat.z) ? Math.max(chat.z, 0) : 0;
 
       // Fall back to the volume z-score when no reaction vector is present, so

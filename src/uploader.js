@@ -35,8 +35,9 @@ import { existsSync } from 'node:fs';
 import { appendFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import { config } from './config.js';
-import { KEEP_SCORE } from './engagement.js';
+import { config, everyGame } from './config.js';
+import { FLOOR_SCORE, KEEP_SCORE } from './engagement.js';
+import { STRONG_CROWD_POINTS, crowdPoints, postRank } from './evidence.js';
 import * as instagram from './instagram.js';
 import { recopy } from './recopy.js';
 import { probe } from './shortform.js';
@@ -202,13 +203,23 @@ const SPENT = new Set(['uploading', 'done', 'failed', 'refused', 'uncertain', 'r
  */
 export async function candidates({ store, dir, platform, games = config.games, keep = KEEP_SCORE, limit = 500 }) {
   const done = store.uploadedFiles(platform);
+  const any = everyGame(games);
   const wanted = new Set(games.map((g) => g.toLowerCase()));
   const out = [];
   for (const row of store.listAutoclips({ limit })) {
     if (row.status !== 'done' || !row.path) continue;
     const file = basename(row.path);
     if (done.has(file) || !/\.mp4$/.test(file)) continue;
-    if (!Number.isFinite(row.score) || row.score < keep || row.weak === 1) continue;
+    if (!Number.isFinite(row.score) || row.weak === 1) continue;
+    // What viewers did with this moment (see evidence.js). Read before the
+    // keep line, because it moves the line: a moment people clipped and others
+    // watched is let through down to the meter's floor, where one nobody
+    // touched still has to clear the usual bar on the meter alone.
+    const crowd = store.crowdFor
+      ? store.crowdFor({ momentId: row.momentId, vodId: row.vodId, offsetSeconds: row.offsetSeconds })
+      : { clips: 0, clippers: 0, views: 0 };
+    const bar = crowdPoints(crowd.views) >= STRONG_CROWD_POINTS ? Math.min(keep, FLOOR_SCORE) : keep;
+    if (row.score < bar) continue;
     const video = join(dir, file);
     const jsonPath = video.replace(/\.mp4$/, '.json');
     if (!existsSync(video) || !existsSync(jsonPath)) continue;
@@ -219,11 +230,46 @@ export async function candidates({ store, dir, platform, games = config.games, k
       continue;
     }
     // The game this short recorded about itself must be one this channel is for.
-    if (!saved.game || !wanted.has(String(saved.game).toLowerCase())) continue;
-    out.push({ file, video, saved, score: row.score, finishedAt: row.finishedAt, momentId: row.momentId });
+    if (!any && (!saved.game || !wanted.has(String(saved.game).toLowerCase()))) continue;
+    // What the store knows about the moment this short came from, in the shape
+    // recopy() reads. Without it the post copy is rebuilt as if the moment had
+    // come from chat with no title, and the only honest thing left to say is
+    // that chat spiked - which was true of every short this tool ever posted.
+    const record = {
+      id: row.momentId,
+      source: row.momentSource || null,
+      title: row.momentTitle || null,
+      caption: row.caption,
+      broadcaster: row.broadcaster,
+      vodId: row.vodId,
+      gameId: row.gameId,
+    };
+    out.push({
+      file,
+      video,
+      saved,
+      record,
+      score: row.score,
+      crowd,
+      rank: postRank({ score: row.score, views: crowd.views, moment: record }),
+      finishedAt: row.finishedAt,
+      momentId: row.momentId,
+    });
   }
-  return out.sort((a, b) => b.score - a.score || String(b.finishedAt).localeCompare(String(a.finishedAt)));
+  // Best first, where "best" is the meter plus the crowd. The meter alone
+  // chose every short this tool has posted, and over the cut moments whose
+  // outcome is known it ranks them no better than shuffling would.
+  return out.sort(
+    (a, b) => b.rank - a.rank || b.score - a.score || String(b.finishedAt).localeCompare(String(a.finishedAt)),
+  );
 }
+
+/** Why a short is where it is in the queue, for the log line that posts it. */
+const why = (candidate) => {
+  const { views = 0, clippers = 0 } = candidate.crowd || {};
+  const crowd = views > 0 ? `, ${views} clip view${views === 1 ? '' : 's'} from ${clippers} clipper${clippers === 1 ? '' : 's'}` : ', nobody clipped it';
+  return `score ${candidate.score}${crowd}`;
+};
 
 /** Tags that name a game other than the one the short was recorded in. */
 function assertGameMatches(text, game) {
@@ -272,7 +318,7 @@ export function postWithoutRepeating(adapter, candidate, avoid = [], tries = 4) 
 
 export function youtubePost(candidate, { avoid = [] } = {}) {
   // `avoid`: titles already posted, so a day is not one sentence five times.
-  const parts = recopy({ file: candidate.file, saved: candidate.saved, avoid });
+  const parts = recopy({ file: candidate.file, saved: candidate.saved, record: candidate.record || null, avoid });
   const [title, ...rest] = parts.platforms.youtube.split('\n');
   const description = rest.join('\n').trim();
   assertGameMatches(`${title}\n${description}`, candidate.saved.game);
@@ -290,7 +336,7 @@ export function youtubePost(candidate, { avoid = [] } = {}) {
  * carries the credit, so the link is appended here.
  */
 export function tiktokPost(candidate, { avoid = [] } = {}) {
-  const parts = recopy({ file: candidate.file, saved: candidate.saved, avoid });
+  const parts = recopy({ file: candidate.file, saved: candidate.saved, record: candidate.record || null, avoid });
   const title = parts.platforms.tiktok.trim();
   assertGameMatches(title, candidate.saved.game);
   const caption = parts.link ? `${title}\n${parts.linkLabel}: ${parts.link}` : title;
@@ -347,7 +393,7 @@ export function projectSlots({ taken = [], count, now, perDay, spacingMinutes, r
  * being handed to the owner to paste.
  */
 export function instagramPost(candidate, { avoid = [] } = {}) {
-  const parts = recopy({ file: candidate.file, saved: candidate.saved, avoid });
+  const parts = recopy({ file: candidate.file, saved: candidate.saved, record: candidate.record || null, avoid });
   const body = parts.platforms.instagram.trim();
   assertGameMatches(body, candidate.saved.game);
   const full = parts.link ? `${body}\n${parts.linkLabel}: ${parts.link}` : body;
@@ -743,7 +789,7 @@ export class Uploader {
           this.dryRunLog,
           `${JSON.stringify({ at: new Date(this.now()).toISOString(), platform, file: candidate.file, score: candidate.score, ...post })}\n`,
         );
-        this.log(`upload (dry run): would post ${candidate.file} (score ${candidate.score}) to ${adapter.label} as "${post.title}"`);
+        this.log(`upload (dry run): would post ${candidate.file} (${why(candidate)}) to ${adapter.label} as "${post.title}"`);
         return { platform, file: candidate.file, status: 'dry-run', title: post.title };
       }
 
@@ -756,7 +802,7 @@ export class Uploader {
       }
 
       if (!this.store.claimUpload({ file: candidate.file, platform: key, title: post.title, score: candidate.score, at: new Date(this.now()) })) continue;
-      this.log(`upload: posting ${candidate.file} (score ${candidate.score}) to ${adapter.label} as "${post.title}"`);
+      this.log(`upload: posting ${candidate.file} (${why(candidate)}) to ${adapter.label} as "${post.title}"`);
       try {
         const sent = await adapter.send({ token, candidate, post });
         this.store.finishUpload({ file: candidate.file, platform: key, status: 'done', videoId: sent.id, at: new Date(this.now()) });
@@ -855,6 +901,7 @@ export class Uploader {
     return wanted.map((c, i) => ({
       file: c.file,
       score: c.score,
+      crowd: c.crowd || null,
       broadcaster: c.saved.broadcaster || null,
       game: c.saved.game || null,
       title: c.saved.platforms?.[platform]?.split('\n')[0] || c.saved.caption,
@@ -921,12 +968,20 @@ export class Uploader {
       // Whether these came from this panel or from the file, because "as set
       // in .env" and "as you set it" answer different questions.
       limitsSetHere: this.settings[platform].perDay !== null || this.settings[platform].spacingMinutes !== null,
-      nextAt: plan && mode !== 'off' ? new Date(plan.nextAt).toISOString() : null,
+      // A lapsed sign-in and a refused account both block with no end: the
+      // schedule's nextAt is Infinity, and `new Date(Infinity)` has no ISO
+      // form to give — it throws. Nothing caught it, so the first read of the
+      // upload state after an expired YouTube sign-in met a switch left on
+      // took the whole server down, and the supervisor restarted it into the
+      // same state. There is no time to name in that case; `waitingFor`
+      // already carries the reason, which is the part worth saying anyway.
+      nextAt: plan && mode !== 'off' && Number.isFinite(plan.nextAt) ? new Date(plan.nextAt).toISOString() : null,
       waitingFor: plan?.why || null,
       lastError: this.state[platform].lastError,
       next: next.map((c) => ({
         file: c.file,
         score: c.score,
+        crowd: c.crowd || null,
         title: this.previewTitle(platform, c, avoiding),
       })),
       queued: queue.length,

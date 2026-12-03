@@ -48,6 +48,13 @@ create table if not exists moments (
   first_clip_at  text,
   saturation_at_detect integer
 );
+-- Both are for questions asked every minute of a table in the millions.
+-- by_vod: "what else was clipped at this spot in this recording", which is how
+-- a short cut from a chat spike finds the clips viewers made of the same
+-- moment afterwards — they arrive under a different id (see crowdFor).
+-- by_detected: "which moments are newly old enough to look at again".
+create index if not exists moments_by_vod on moments(vod_id, offset_seconds);
+create index if not exists moments_by_detected on moments(detected_at);
 
 create table if not exists clips (
   id            text primary key,
@@ -168,14 +175,57 @@ export class Store {
           views = excluded.views,
           saturation = excluded.saturation
       `),
+      // Newest first. Oldest first looked fair and was not: twenty a tick
+      // against several hundred new moments a minute meant the queue only
+      // ever grew, so after two weeks every outcome on record came from the
+      // first eleven hours, each read days past its horizon. Newest first
+      // reads a moment when its horizon actually falls due, and what it
+      // cannot reach is skipped rather than queued for ever — a sample spread
+      // across every day, instead of a census of one.
       due: this.db.prepare(`
         select id from moments
         where detected_at <= ?
           and not exists (
             select 1 from outcomes o where o.moment_id = moments.id and o.horizon = ?
           )
-        order by detected_at asc
+        order by detected_at desc
         limit ?
+      `),
+      // The moments that were cut go first, whatever their age: they are the
+      // only ones a decision was made about, and there are few enough of them
+      // that every one can be followed up.
+      dueCut: this.db.prepare(`
+        select a.moment_id as id from autoclips a
+          join moments m on m.id = a.moment_id
+        where a.status = 'done'
+          and m.detected_at <= ?
+          and not exists (
+            select 1 from outcomes o where o.moment_id = a.moment_id and o.horizon = ?
+          )
+        order by a.created_at desc
+        limit ?
+      `),
+      // What viewers did with a moment: its clips, who made them, and how
+      // often they were watched.
+      crowd: this.db.prepare(`
+        select count(*) as clips,
+               count(distinct creator_name) as clippers,
+               coalesce(sum(view_count), 0) as views
+          from clips where moment_id = ?
+      `),
+      // The same, for one spot in one recording, whatever ids the clips there
+      // were filed under. A short cut from a chat spike has no clips of its
+      // own — when viewers clip the moment afterwards those clips form a new
+      // moment, keyed on the recording — so asking by id alone would call the
+      // best-confirmed chat finds unconfirmed.
+      crowdAt: this.db.prepare(`
+        select count(*) as clips,
+               count(distinct creator_name) as clippers,
+               coalesce(sum(view_count), 0) as views
+          from clips
+         where moment_id in (
+           select id from moments where vod_id = ? and offset_seconds between ? and ?
+         )
       `),
       insertAutoclip: this.db.prepare(`
         insert into autoclips
@@ -205,12 +255,19 @@ export class Store {
            and created_at >= ?
          limit 1
       `),
+      // The moment is joined in for `source` and `title`: the title a viewer
+      // typed when they clipped it is the only description of what actually
+      // happens in a short, and post copy built without it can say nothing
+      // better than "chat spiked here". Left join, because a moment can be
+      // pruned out from under a short that outlives it.
       listAutoclips: this.db.prepare(`
-        select moment_id as momentId, vod_id as vodId, offset_seconds as offsetSeconds,
-               score, funny, redone, weak, review, opportunity,
-               broadcaster, caption, status, path, error,
-               created_at as createdAt, finished_at as finishedAt
-          from autoclips order by created_at desc limit ?
+        select a.moment_id as momentId, a.vod_id as vodId, a.offset_seconds as offsetSeconds,
+               a.score, a.funny, a.redone, a.weak, a.review, a.opportunity,
+               a.broadcaster, a.caption, a.status, a.path, a.error,
+               a.created_at as createdAt, a.finished_at as finishedAt,
+               m.source as momentSource, m.title as momentTitle, m.game_id as gameId
+          from autoclips a left join moments m on m.id = a.moment_id
+         order by a.created_at desc limit ?
       `),
       counts: this.db.prepare(`
         select
@@ -355,7 +412,39 @@ export class Store {
   /** Moments old enough for a horizon that have not been checked at it yet. */
   dueForOutcome(horizon, { now = Date.now(), limit = 20 } = {}) {
     const cutoff = new Date(now - horizon.seconds * 1000).toISOString();
-    return this.q.due.all(cutoff, horizon.name, Math.max(1, Math.round(limit))).map((row) => row.id);
+    const want = Math.max(1, Math.round(limit));
+    const cut = this.q.dueCut.all(cutoff, horizon.name, want).map((row) => row.id);
+    if (cut.length >= want) return cut;
+    const seen = new Set(cut);
+    const rest = this.q.due
+      .all(cutoff, horizon.name, want)
+      .map((row) => row.id)
+      .filter((id) => !seen.has(id));
+    return [...cut, ...rest].slice(0, want);
+  }
+
+  /**
+   * What viewers did with the moment a short was cut from: how many clips,
+   * by how many people, watched how many times. Zeroes when nobody clipped it,
+   * which for a moment only chat found is the usual case and says nothing
+   * against it (see evidence.js).
+   *
+   * A moment with clips of its own is read on those and nothing else — that
+   * is the reading the evidence was measured on, and on a channel clipped
+   * every few seconds a wider net would add the neighbours' views to
+   * everybody. Only a moment with none is looked up by place, and the window
+   * for that is lopsided on purpose: a chat cut is placed where people
+   * REACTED, and a clip moment is filed where its earliest clip STARTS, up to
+   * a minute before that. So the clips of it sit behind the cut, not around it.
+   */
+  crowdFor({ momentId, vodId, offsetSeconds }, { before = 60, after = 15 } = {}) {
+    const read = (row) => ({ clips: row?.clips ?? 0, clippers: row?.clippers ?? 0, views: row?.views ?? 0 });
+    const own = read(this.q.crowd.get(momentId ?? null));
+    if (own.clips) return own;
+    const vod = String(vodId ?? '').replace(/^v/, '');
+    const at = Number(offsetSeconds);
+    if (!vod || vod.startsWith('live-') || !Number.isFinite(at)) return own;
+    return read(this.q.crowdAt.get(vod, at - before, at + after));
   }
 
   clipIdsFor(momentId) {

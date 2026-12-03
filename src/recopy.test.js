@@ -48,7 +48,8 @@ test('a backfill rewrites the copy beside each video, and a bad one keeps its ol
 
   const text = await readFile(join(dir, 'lirik-1-t000001-x.txt'), 'utf8');
   assert.match(text, /^TIKTOK\n/);
-  assert.match(text, /\nYOUTUBE\n.*#Shorts #GTA6/);
+  // The title is a sentence; tags are not part of it any more.
+  assert.match(text, /\nYOUTUBE\n[^#\n]+\n/);
   assert.match(text, /Full stream: https:\/\/l/);
   // The video is untouched, the broken one's copy is as it was, no temp files.
   assert.equal(await readFile(join(dir, 'lirik-1-t000001-x.mp4'), 'utf8'), 'VIDEO');

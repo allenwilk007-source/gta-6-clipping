@@ -30,7 +30,7 @@ import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
 import { run, splitCommand } from './clip.js';
-import { config } from './config.js';
+import { config, everyGame } from './config.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const firstLine = (message) => String(message ?? '').split(/\r?\n/)[0];
@@ -433,6 +433,8 @@ export class RecorderManager {
     this.feed = feed;
     this.log = log;
     this.max = max;
+    // Every category: any game a listed channel is live in is one to record.
+    this.everyGame = everyGame(games);
     this.games = new Set(games.map((g) => g.toLowerCase()));
     // Twitch's page gives the game in lower case; titles want it as configured.
     this.gameNames = new Map(games.map((g) => [g.toLowerCase(), g]));
@@ -477,7 +479,7 @@ export class RecorderManager {
     } catch {
       return; // try again on the next pass
     }
-    const playing = page.live && page.game && this.games.has(page.game.toLowerCase());
+    const playing = page.live && (this.everyGame || (page.game && this.games.has(page.game.toLowerCase())));
     let vod = known?.vod;
     if (playing && (vod === undefined || this.now() - (known?.vodAt || 0) > 30 * 60_000)) {
       vod = await this.hasVod(login, this.feed);
@@ -496,7 +498,7 @@ export class RecorderManager {
   /** Keep the most-watched channels that need recording, up to the cap. */
   rebalance() {
     const eligible = [...this.seen.entries()].filter(
-      ([login, s]) => this.channels.includes(login) && s.live && s.vod === false && s.game && this.games.has(s.game.toLowerCase()),
+      ([login, s]) => this.channels.includes(login) && s.live && s.vod === false && (this.everyGame || (s.game && this.games.has(s.game.toLowerCase()))),
     );
     // A running recording counts for half again its viewers: two channels of
     // about the same size must not swap places every few minutes, since each
@@ -519,6 +521,17 @@ export class RecorderManager {
       recorder.start();
       this.log(`recording ${login} live (${recorder.game}): it has no VOD to cut from`);
     }
+  }
+
+  /**
+   * Follow the panel's list of games. The recorder used to keep the list it
+   * was built with, so a game added in the panel was clipped from VODs and
+   * silently never recorded live.
+   */
+  setGames(games = []) {
+    this.everyGame = everyGame(games);
+    this.games = new Set(games.map((g) => g.toLowerCase()));
+    this.gameNames = new Map(games.map((g) => [g.toLowerCase(), g]));
   }
 
   gameName(game) {

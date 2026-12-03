@@ -54,8 +54,10 @@ liability arising from the software or its use.
 
 It depends on third-party APIs — Twitch's, YouTube's, TikTok's, Meta's — that
 can change, throttle or withdraw access at any time, and on each platform
-granting you your own developer access. None of that is promised here, and no
-refund is implied by any of it failing.
+granting you your own developer access. The optional Kick source depends on
+less than that: a list Kick's website publishes, which is not an API and which
+Kick owes nobody. None of that is promised here, and no refund is implied by
+any of it failing.
 
 ## If you breach this
 

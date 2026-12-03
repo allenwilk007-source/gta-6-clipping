@@ -60,20 +60,21 @@ describe('a stream banner is not a title someone wrote about the clip', () => {
   });
 });
 
-describe('the YouTube title says something concrete from the clip', () => {
+describe('a line somebody said goes under the title, not in it', () => {
   const quoted = postPartsFor(moment(), {
     caption: `"wait, you know what trick actually stops them exploding?" ${CRY}`,
     start: 10,
   });
   const title = quoted.platforms.youtube.split('\n')[0];
 
-  test('it carries the line whole, not cut off mid-sentence', () => {
-    assert.ok(title.includes('"wait, you know what trick actually stops them exploding?"'), title);
-    assert.ok(!title.includes('…'), title);
+  test('the title is a statement or a question, never a quotation', () => {
+    assert.ok(!title.includes('"'), title);
+    assert.ok(!title.includes('stops them exploding'), title);
   });
 
-  test('it names who and which game before the line', () => {
-    assert.match(title, /^Jasontheween in GTA 6: "/, title);
+  test('it names who, and carries no tags', () => {
+    assert.match(title, /jasontheween/i, title);
+    assert.doesNotMatch(title, /#/, title);
   });
 
   test('it still fits what YouTube will show', () => {
@@ -85,9 +86,9 @@ describe('the YouTube title says something concrete from the clip', () => {
     assert.notEqual(title.toLowerCase().slice(0, 30), tiktok.toLowerCase().slice(0, 30));
   });
 
-  test('the description does not repeat the line the title already carries', () => {
+  test('the line is kept, whole, in the description', () => {
     const body = quoted.platforms.youtube.split('\n').slice(1).join('\n');
-    assert.ok(!body.includes('stops them exploding'), body);
+    assert.ok(body.includes('"wait, you know what trick actually stops them exploding?"'), body);
   });
 
   test('a title a person wrote still beats the line', () => {

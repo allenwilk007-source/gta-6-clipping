@@ -79,13 +79,28 @@ const DEFAULT_WATCH = [
 // credentials, which game a moment came from.
 const DEFAULT_GAMES = ['Grand Theft Auto VI', 'Fortnite'];
 
+/**
+ * GAMES=* watches every category on Twitch instead of a chosen few.
+ *
+ * It is one entry in the same list rather than a separate switch, so it
+ * travels everywhere the list already goes — the panel, the saved settings,
+ * the collector, the uploader — and each of those asks `everyGame()` instead
+ * of reading a second flag that could disagree with the first.
+ */
+export const EVERY_GAME = '*';
+export const everyGame = (names) =>
+  (Array.isArray(names) ? names : [names]).some((name) => /^(\*|all|everything)$/i.test(String(name ?? '').trim()));
+
 function games() {
   const list = (value) =>
     String(value)
       .split(',')
       .map((name) => name.trim())
       .filter(Boolean);
-  if (process.env.GAMES !== undefined) return list(process.env.GAMES);
+  if (process.env.GAMES !== undefined) {
+    const named = list(process.env.GAMES);
+    return everyGame(named) ? [EVERY_GAME] : named;
+  }
   // GAME_NAME is the older one-game setting. Every .env copied from the old
   // example says "Grand Theft Auto VI" — a default, not a choice — so only a
   // different name narrows the list.
@@ -142,6 +157,47 @@ export const config = {
   // Pins ONE category by id and overrides GAMES — kept for older setups.
   gameId: process.env.GAME_ID || '',
   clipWindowMinutes: num(process.env.CLIP_WINDOW_MINUTES, 25),
+  // With every category watched there is no category to ask Twitch about, so
+  // the feed asks per channel instead: the most-watched live streams on the
+  // whole site, plus the channels on the automation list wherever they rank.
+  // Each one costs a request a poll; 60 a minute is a small part of the 800
+  // Twitch allows.
+  // The languages this channel is for. English unless told otherwise;
+  // LANGUAGES=* takes anything (see language.js).
+  languages: String(process.env.LANGUAGES ?? 'en')
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase())
+    .filter(Boolean),
+  // How long a short is: the whole of what a viewer clipped, within these
+  // bounds (see story.js). STORY=off goes back to a fixed window around the
+  // reaction. `lead` and `tail` are cut as margins and trimmed back to whole
+  // sentences afterwards.
+  story: String(process.env.STORY || '').toLowerCase() !== 'off',
+  storyMin: num(process.env.STORY_MIN_SECONDS, 10),
+  storyMax: num(process.env.STORY_MAX_SECONDS, 90),
+  storyLead: num(process.env.STORY_LEAD_SECONDS, 3),
+  storyTail: num(process.env.STORY_TAIL_SECONDS, 2),
+  // Only very popular streamers. A moment from a channel nobody chose by name
+  // is cut only if the channel is big: this many people watching live on
+  // Twitch, or this many followers on Kick (Kick's clip list does not say who
+  // is live). A channel on the automation list is exempt — it was chosen.
+  // 0 turns either off.
+  popularMinViewers: num(process.env.POPULAR_MIN_VIEWERS, 5000),
+  popularMinKickFollowers: num(process.env.POPULAR_MIN_KICK_FOLLOWERS, 100000),
+  // Kick, as a second source (see kick.js). Off unless asked for: it is one
+  // more site this program talks to, and PRIVACY.md lists each of those.
+  kick: String(process.env.KICK || '').toLowerCase() === 'on',
+  // Kick's own word for the period its most-watched list covers.
+  kickTime: ['day', 'week', 'month'].includes(process.env.KICK_TIME) ? process.env.KICK_TIME : 'day',
+  kickPages: num(process.env.KICK_PAGES, 3),
+  kickMinViews: num(process.env.KICK_MIN_VIEWS, 2000),
+  // Kick marks some channels' clips as mature. Left out unless asked for.
+  kickMature: String(process.env.KICK_MATURE || '').toLowerCase() === 'on',
+  // The list changes slowly; asking every five minutes is twelve requests an
+  // hour a page, and more would only read the same list again.
+  kickPollSeconds: num(process.env.KICK_POLL_SECONDS, 300),
+  everyGameStreams: num(process.env.EVERY_GAME_STREAMS, 100),
+  everyGameClipChannels: num(process.env.EVERY_GAME_CLIP_CHANNELS, 60),
   clipPollSeconds: num(process.env.CLIP_POLL_SECONDS, 30),
   clipMaxPages: num(process.env.CLIP_MAX_PAGES, 30),
   streamPollSeconds: num(process.env.STREAM_POLL_SECONDS, 120),

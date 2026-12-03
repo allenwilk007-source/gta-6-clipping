@@ -30,6 +30,7 @@ import { copyFile, mkdir, readdir, rename, rm, writeFile } from 'node:fs/promise
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
 import { GAME_HASHTAGS, GAME_TAGS, config } from './config.js';
+import { themeEmoji, themesOf } from './themes.js';
 import { formatClipTimestamp, run, splitCommand, verticalFilter } from './clip.js';
 import { validateShort } from './validate.js';
 
@@ -354,7 +355,7 @@ export function pickQuote(words, { reactionAt = 25, mild = true } = {}) {
 }
 
 // A clip "title" that is really the stream title Twitch filled in by default.
-const STREAM_TITLE = /[|[\]]|(^|\s)!\w|\bday\s*\d+\b|24\/7|\bsubathon\b|\bstream\b|\bdrops\b/i;
+const STREAM_TITLE = /[|[\]]|(^|\s)!\w|\bday\s*\d+\b|\b(?:final|last|first|launch)\s+day\b|24\/7|\bsubathon\b|\bstream\b|\bdrops\b/i;
 
 // What a clipping bot calls a clip when it has nothing to say: "AutoClipper
 // Highlight", "ohnePixel clip 4", "Best Moments". A title made of nothing but
@@ -370,6 +371,8 @@ const BOT_WORDS = new Set(
    daily random today yesterday here this that it by of the a an and on in to`.split(/\s+/),
 );
 
+const GAME_NAME_WORDS = new Set('grand theft auto vi gta fortnite at game games'.split(' '));
+
 /**
  * True when a clip title is boilerplate rather than something written about
  * this moment. Digits and the streamer's own name count as filler: "ohnePixel
@@ -379,7 +382,17 @@ export function isBoilerplateTitle(text, broadcaster = '') {
   const name = String(broadcaster).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
   const words = String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (!words.length) return true;
-  return words.every((word) => BOT_WORDS.has(word) || /^\d+$/.test(word) || (name && word === name));
+  // A bot's serial number ("91e5e8"), a position in the stream ("4h1m43s") and
+  // the words of the game's own name are filler too: "Grand Theft Auto VI clip
+  // at 4h1m43s" and "dinicetea - Highlight 91e5e8 Part 02" describe nothing.
+  const filler = (word) =>
+    BOT_WORDS.has(word) ||
+    /^\d+$/.test(word) ||
+    /^(?=.*\d)[0-9a-f]{5,}$/.test(word) ||
+    /^(?:\d+h)?\d+m\d+s$/.test(word) ||
+    GAME_NAME_WORDS.has(word) ||
+    (name && word === name);
+  return words.every(filler);
 }
 
 const sameTitle = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -435,13 +448,24 @@ export function titleFor(
 /** The title before there is a transcript (what the queue shows meanwhile). */
 export const captionFor = (moment, options = {}) => titleFor(moment, { ...options, words: null });
 
+/**
+ * Which site a moment came from. TERMS.md promises a credit and a link back
+ * to the source with every short, and both have to name the right one. A short
+ * made before this existed carries no platform, so its link decides: that was
+ * worked out when it was cut and has been kept as it was ever since.
+ */
+export function siteOf(moment, link = '') {
+  const kick = moment?.platform === 'kick' || /^https:\/\/kick\.com\//.test(String(link || moment?.link || ''));
+  return kick ? { key: 'kick', name: 'Kick', tag: '#kick' } : { key: 'twitch', name: 'Twitch', tag: '#twitch' };
+}
+
 /** The on-screen credit. Empty when the name has nothing the font can draw. */
 export function creditFor(moment) {
   const name = String(moment?.broadcaster || '')
     .replace(UNDRAWABLE, '')
     .replace(EMOJI, '')
     .trim();
-  return name ? `@${name} on Twitch` : '';
+  return name ? `@${name} on ${siteOf(moment).name}` : '';
 }
 
 /** Twitch's `?t=` format: 1h02m03s. */
@@ -482,11 +506,31 @@ const ABOUT = {
   shock: ['{name} did not see this coming in {game}', "Nobody was ready for this on {name}'s {game} stream", "Chat can't believe what happened to {name} in {game}"],
   hype: ['Chat goes wild for {name} in {game}', '{name} gets chat hyped in {game}', '{name} sets chat off in {game}'],
   tension: ['Things get tense for {name} in {game}', 'Chat holds its breath with {name} in {game}'],
-  // No clear reaction: what is known is that chat spiked here, so say that.
-  neutral: ["The {game} moment {name}'s chat jumped on", "{name}'s chat spiked at this {game} moment", "What set off {name}'s chat in {game}"],
+  // No clear reaction, and no title from anyone who watched it: nothing in
+  // this program knows what happens in the clip. A question is the honest
+  // shape for that, because it asks rather than claims — and it is the better
+  // hook anyway. The old wording told a viewer only that some chat somewhere
+  // moved, which is true of every short this tool has ever made and is
+  // therefore worth no part of a title.
+  neutral: ['What is {name} doing in {game}?!', '{name} did WHAT in {game}?!', "Wait — what just happened on {name}'s {game} stream?!"],
 };
 
-const gameInfo = (game) => GAME_TAGS[String(game || '').toLowerCase()] || null;
+/**
+ * What is known about a game for titles and tags. Two games have hand-written
+ * entries. Every other category on Twitch gets one made from its own name —
+ * "Just Chatting" is tagged #justchatting — because with every category
+ * watched, "no entry" stopped meaning "a game this tool does not clip".
+ */
+const gameInfo = (game) => {
+  const known = GAME_TAGS[String(game || '').toLowerCase()];
+  if (known) return known;
+  const name = cleanCaption(game);
+  const slug = String(game || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '');
+  if (!name || slug.length < 2 || slug.length > 30) return null;
+  return { short: name, tags: [`#${slug}`], youtube: `#${slug}` };
+};
 
 /** The game as a title says it ("GTA 6"), or null when it is not known. */
 export function gameLabel(game) {
@@ -505,6 +549,12 @@ function fill(template, name, game) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const HOLLOW_TITLE_WORDS = new Set(
+  `the and for with this that these those you your his her him she they them its our was were are not but out off
+   get got gets too very just more most some any all one two here there what when where who how why yes lol lmao
+   omg wtf bro bruh nah yeah okay`.split(/\s+/),
+);
+
 /** A clip title a person wrote about this moment, cleaned up, or null. */
 export function writtenTitle(moment, { mild = true } = {}) {
   const raw = String(moment?.title || '');
@@ -512,6 +562,18 @@ export function writtenTitle(moment, { mild = true } = {}) {
   if (isBoilerplateTitle(raw, moment?.broadcaster)) return null;
   const written = withoutEmoji(cleanCaption(raw));
   if (written.split(/\s+/).length < 2) return null;
+  // The cleaner drops every script the caption font cannot draw. A Russian
+  // title comes out of it as "6 2.0, ?" — the digits and punctuation that were
+  // left — and that is not a shorter title, it is no title.
+  const letters = (text) => (String(text).match(/\p{L}/gu) || []).length;
+  if (letters(written) < letters(raw) * 0.7) return null;
+  // Two words that carry something. "throw it" and "more on" are two words and
+  // say nothing; they used to pass, and a title is the wrong place to find out.
+  const carrying = written
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => (word.length >= 3 || /\d/.test(word)) && !HOLLOW_TITLE_WORDS.has(word));
+  if (carrying.length < 2) return null;
   const text = censor(written, { mild });
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
@@ -522,7 +584,8 @@ export function describe(moment, { avoid = [], mild = true, reaction: given } = 
   if (written && !taken.has(sameTitle(written))) return written;
   // Post copy, not drawn on the video: the name as it is, underscores and all.
   const name = String(moment?.broadcaster || '').replace(/\s+/g, ' ').trim() || 'This streamer';
-  const game = gameLabel(moment?.game);
+  // "What is he doing in Just Chatting" is not a question anybody asks.
+  const game = NOT_A_PLACE.has(String(moment?.game || '').toLowerCase()) ? null : gameLabel(moment?.game);
   const reaction = given || dominantReaction(moment?.chat) || 'neutral';
   const templates = ABOUT[reaction] || ABOUT.neutral;
   const seed = hashOf(moment?.id || moment?.broadcaster || '');
@@ -594,23 +657,94 @@ export const YOUTUBE_TITLE_MAX = 100;
 export const TIKTOK_HOOK_MAX = 80;
 export const INSTAGRAM_HOOK_MAX = 125;
 
+// Words a clip title can open with that make it a statement about the streamer
+// when their name is put in front: "kills flamingo" -> "Nick Kills Flamingo".
+// Anything else is a label ("worst ending") and takes a colon instead.
+const OPENS_LIKE_A_VERB =
+  /^(?:is|was|gets?|got|has|had|goes|went|does|did|runs|ran|hits|eats|wins|won|dies|buys|says|sees|pays|robs|rams|can'?t|cannot|won'?t|just|finally|almost|actually|really|accidentally|\p{L}{2,}(?:ed|ing)|(?!(?:this|thats|whats|lets|hes|shes|heres|theres|his|its|yes|bus|boss|class|less|loss|mess|miss|pass|press|always|was|is|us|plus|chaos|bonus|status|focus|versus|christmas)\b)\p{L}{3,}[^s]s)\b/iu;
+
+// Twitch categories that are not somewhere a thing can happen "in". With every
+// category watched these now reach the title, and "Swatted Live in Just
+// Chatting" is not a sentence.
+const NOT_A_PLACE = new Set(
+  `just chatting|irl|music|art|sports|asmr|talk shows & podcasts|special events|travel & outdoors|food & drink
+   |pools, hot tubs, and beaches|makers & crafting|science & technology|politics|animals, aquariums, and zoos
+   |beauty & body art|fitness & health|software and game development|i'm only sleeping|co-working & studying|dj|dance`
+    .split('|')
+    .map((name) => name.trim()),
+);
+
+const mentions = (text, name) => {
+  const flat = (value) => String(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const whole = flat(name);
+  const letters = whole.replace(/\d+/g, '');
+  const said = flat(text);
+  return Boolean(whole) && (said.includes(whole) || (letters.length >= 4 && said.includes(letters)));
+};
+
 /**
- * The YouTube title: what happens, Title Case, then #Shorts and the game's
- * tag, all inside 100 characters. The creator's tag goes in only if it fits;
- * the description is shortened before #Shorts is ever dropped.
+ * A viewer's clip title as a statement of what happened: who, what, where.
+ *
+ * The shape is the one the most-watched stream Shorts share. Of the 65
+ * streamer-moment Shorts over 200,000 views surveyed on 2 December 2026, 50
+ * open with the streamer's name and then say the event — "NickEh30 Unlocks A
+ * New Worst GTA6 Ending", "Agent00 Used EVERY Cheat in GTA 6" — and none of
+ * the top twelve quotes anybody. A viewer's title is usually the second half
+ * of that sentence already; this adds the half it leaves out.
  */
-export function youtubeTitle(about, moment, { titleCase: useTitleCase = true } = {}) {
-  const gameTag = gameInfo(moment?.game)?.youtube || '';
-  const full = ['#Shorts', gameTag, creatorTag(moment)].filter(Boolean).join(' ');
-  const short = ['#Shorts', gameTag].filter(Boolean).join(' ');
-  const plain = withoutEmoji(about);
-  // A quote is speech, so it keeps the speaker's own capitalisation; a
-  // description is a headline and gets Title Case.
-  const text = useTitleCase ? titleCase(plain) : plain;
-  for (const tags of [full, short]) {
-    if (text.length + 1 + tags.length <= YOUTUBE_TITLE_MAX) return `${text} ${tags}`;
+export function eventAbout(written, moment) {
+  const text = String(written || '').trim();
+  if (!text) return text;
+  const who = String(moment?.broadcaster || '').replace(/\s+/g, ' ').trim();
+  const game = NOT_A_PLACE.has(String(moment?.game || '').toLowerCase()) ? null : gameLabel(moment?.game);
+  let out = text;
+  if (who) {
+    // "nick kills flamingo" already names him, by the half of the name people
+    // actually say. Swap that for the name as the channel spells it, rather
+    // than announcing "NickEh30: Nick kills flamingo".
+    // It can be typed as several words — "nick eh 30 cow easter egg" — so
+    // take as many leading words as still spell the start of the name.
+    const words = text.split(/\s+/);
+    const full = who.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    let said = '';
+    let used = 0;
+    for (const word of words) {
+      const next = said + word.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      if (!next || !full.startsWith(next)) break;
+      said = next;
+      used += 1;
+    }
+    const rest = words.slice(used);
+    if (said.length >= 3 && rest.length) out = `${who} ${rest.join(' ')}`;
+    else if (!mentions(text, who)) {
+      out = OPENS_LIKE_A_VERB.test(text) ? `${who} ${text.charAt(0).toLowerCase()}${text.slice(1)}` : `${who}: ${text}`;
+    }
   }
-  return `${fitText(text, YOUTUBE_TITLE_MAX - short.length - 1)} ${short}`;
+  const flatGame = String(game || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const flatOut = out.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  // "playing gta" has already said where, in the half of the game's name
+  // people type; "in GTA 6" after it would say it twice.
+  const shortGame = String(game || '').toLowerCase().split(/[^a-z0-9]+/).find((part) => part.length >= 3) || '';
+  const namesGame = flatOut.includes(flatGame) || (shortGame && new RegExp(`\\b${shortGame}\\b`, 'i').test(out));
+  if (game && flatGame && !namesGame) out = `${out} in ${game}`;
+  return out;
+}
+
+/**
+ * The YouTube title: what happens, in Title Case, and at most one emoji.
+ *
+ * No hashtags. They used to close every title — "#Shorts #GTA6 #lirik" — and
+ * that cost up to a third of the 100 characters. Of the 65 Shorts surveyed,
+ * 60 have none in the title, and the five that do have a median of 111,000
+ * views against 797,000. YouTube decides what is a Short from its shape and
+ * length, not from the word; the tags stay in the description, where they
+ * always also were.
+ */
+export function youtubeTitle(about, moment, { titleCase: useTitleCase = true, emoji = '' } = {}) {
+  const plain = withoutEmoji(about);
+  const text = useTitleCase ? titleCase(plain) : plain;
+  const mark = emoji ? ` ${emoji}` : '';
+  return `${fitText(text, YOUTUBE_TITLE_MAX - mark.length)}${mark}`.trim();
 }
 
 /**
@@ -645,11 +779,16 @@ export function postPartsFor(
   // the 100 characters that the quote was cut off mid-sentence, and half a
   // sentence in quotation marks tells a viewer less than no quote at all.
   // TikTok still opens with the line itself, so the two do not read alike.
-  const youtubeGame = gameLabel(moment?.game);
-  const spoken =
-    !written && line
-      ? `${titleCase(who || 'Twitch')}${youtubeGame ? ` in ${youtubeGame}` : ''}: "${line}"`
-      : null;
+  // The title says what happened; a line somebody said goes in the description
+  // under it. For a while the title WAS the line — `Lirik in GTA 6: "Put that
+  // down"` — on the reasoning that a quote is the most concrete thing known
+  // about a clip nothing watched. None of the most-watched stream Shorts is
+  // titled with a quote, and half a sentence out of context asks less of a
+  // scrolling viewer than a plain question about what the streamer is doing.
+  // (Every post titled that way drew under 60 views, but so did everything
+  // else posted in the same stretch, so that proves nothing about the title.)
+  const kinds = written ? themesOf(written) : [];
+  const youtubeLead = written ? eventAbout(written, moment) : youtubeAbout;
   const reaction = REACTIONS[dominantReaction(moment?.chat)] || null;
   const emoji = [...title].filter((c) => EMOJI.test(c)).at(-1) || reaction?.emoji[0] || '';
 
@@ -660,15 +799,18 @@ export function postPartsFor(
 
   const tiktokHook = fitText(`${line ? `"${line}"` : what} ${emoji}`.trim().toLowerCase(), TIKTOK_HOOK_MAX);
   const instaHook = fitText(`${what}${line ? ` — "${line}"` : ''} ${emoji}`.trim(), INSTAGRAM_HOOK_MAX);
-  const credit = who ? `Credit: ${who} on Twitch` : '';
+  const site = siteOf(moment, knownLink);
+  const credit = who ? `Credit: ${who} on ${site.name}` : '';
   // A link worked out when the short was made is kept as it was. A short cut
   // from a live recording has no VOD to point into, so it links the channel:
   // TERMS.md promises a link back to the source with every clip.
   const channel = creatorTag(moment).slice(1);
   const link =
     knownLink ||
+    moment?.link ||
     (vod ? `https://www.twitch.tv/videos/${vod}?t=${twitchTime(start)}` : channel ? `https://www.twitch.tv/${channel}` : '');
-  const linkLabel = /^https:\/\/www\.twitch\.tv\/[a-z0-9_]+$/i.test(link) ? 'Live on Twitch' : 'Full stream';
+  const linkLabel =
+    site.key === 'kick' ? 'Original clip' : /^https:\/\/www\.twitch\.tv\/[a-z0-9_]+$/i.test(link) ? 'Live on Twitch' : 'Full stream';
 
   return {
     caption: title,
@@ -681,16 +823,16 @@ export function postPartsFor(
     broadcaster: who || null,
     platforms: {
       // The credit goes in the caption too, not only on the video.
-      tiktok: `${tiktokHook}${who ? ` (credit: ${who.toLowerCase()} on twitch)` : ''} ${tagsFor('#twitch', '#gaming')}`,
-      instagram: [instaHook, credit, tagsFor('#gaming', '#twitch', '#reels')].filter(Boolean).join('\n'),
+      tiktok: `${tiktokHook}${who ? ` (credit: ${who.toLowerCase()} on ${site.key})` : ''} ${tagsFor(site.tag, '#gaming')}`,
+      instagram: [instaHook, credit, tagsFor('#gaming', site.tag, '#reels')].filter(Boolean).join('\n'),
       youtube: [
-        youtubeTitle(spoken || youtubeAbout, moment, { titleCase: !spoken }),
+        youtubeTitle(youtubeLead, moment, { emoji: themeEmoji(kinds) || (written ? '' : reaction?.emoji[0] || '') }),
         '',
-        !spoken && line ? `"${line}"` : null,
+        line ? `"${line}"` : null,
         credit || null,
         link ? `${linkLabel}: ${link}` : null,
         '',
-        tagsFor('#twitch', '#gaming', '#shorts'),
+        tagsFor(site.tag, '#gaming', '#shorts'),
       ]
         .filter((l) => l !== null)
         .join('\n')
@@ -1165,6 +1307,13 @@ export async function speechIn(input, settings = shortformConfig()) {
     return {
       words: null,
       speechError: `speech too unclear to subtitle (confidence ${check.confidence.toFixed(2)}, probably not English)`,
+      // Said as a fact as well as a sentence, so nothing has to read the
+      // sentence to know.
+      unclear: true,
+      // How unsure, and what it thought it heard: not fit to subtitle, but
+      // enough to listen for a slur in (clipjobs.js).
+      confidence: check.confidence,
+      rough: words,
     };
   }
   return { words, speechError: null };
