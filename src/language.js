@@ -92,10 +92,13 @@ export function languageVerdict(moment, wanted = wantedLanguages()) {
  * After the cut: whether what was said can be taken as being in a wanted
  * language. `unclear` is the speech model saying it could not follow.
  */
-export function spokenLanguageVerdict({ unclear = false, language = null, words = null, confidence = null, realLife = false } = {}, wanted = wantedLanguages()) {
+export function spokenLanguageVerdict({ unclear = false, language = null, words = null, confidence = null, realLife = false, failed = false } = {}, wanted = wantedLanguages()) {
   if (!wanted.size || !wanted.has('en')) return { ok: true, why: null };
   // Twitch vouched for it: unclear English is still English.
   if (wanted.has(base(language))) return { ok: true, why: null };
+  // The transcript was asked for and could not be made. Nothing was checked,
+  // and "nothing was checked" is not "nothing was wrong".
+  if (failed) return { ok: false, why: 'no transcript could be made, so the language was not checked' };
   // Out of doors, English is unclear as well: a street, a crowd, three people
   // talking at once. The bar is lower there, and it is a narrow one — see
   // REAL_LIFE_MIN_CONFIDENCE.

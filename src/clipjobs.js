@@ -247,6 +247,8 @@ async function review(job, result, settings) {
     words: analysis.words,
     confidence: analysis.confidence,
     realLife: isRealLife(job.short.moment?.game),
+    // Asked for and not made — not the same as subtitles being switched off.
+    failed: Boolean(analysis.speechError) && !analysis.unclear,
   });
   if (!tongue.ok) {
     verdict.weak = true;

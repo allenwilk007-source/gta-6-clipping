@@ -91,6 +91,14 @@ describe('what was said, after the cut', () => {
     assert.equal(spokenLanguageVerdict({ words: [], language: null }, wantedLanguages(['*'])).ok, true);
   });
 
+  test('a transcript that could not be made is not a pass', () => {
+    assert.deepEqual(spokenLanguageVerdict({ failed: true, language: null }, EN), { ok: false, why: 'no transcript could be made, so the language was not checked' });
+    assert.equal(spokenLanguageVerdict({ failed: true, language: null, realLife: true }, EN).ok, false);
+    // Still fine where Twitch vouched, and where any language is wanted.
+    assert.equal(spokenLanguageVerdict({ failed: true, language: 'en' }, EN).ok, true);
+    assert.equal(spokenLanguageVerdict({ failed: true, language: null }, wantedLanguages(['*'])).ok, true);
+  });
+
   test('a real-life cut is held to a lower bar, and only just', () => {
     // Real: two English street clips on Kick at 0.56 and 0.51; Spanish at 0.50.
     assert.equal(spokenLanguageVerdict({ unclear: true, confidence: 0.56, realLife: true }, EN).ok, true);
