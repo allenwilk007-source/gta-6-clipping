@@ -207,19 +207,23 @@ test('each platform gets its own block, saying what the clip is about', () => {
   assert.ok(hook.includes(parts.about) && hook.includes('put that down'));
   assert.equal(credit, 'Credit: lirik on Twitch');
   assert.equal(tags, '#gta6 #gtavi #lirik #gaming #twitch #reels');
-  // YouTube: Title Case, #Shorts and the game's tag in the title.
+  // YouTube: Title Case and no tags in the title; they close the description.
   const title = youtube.split('\n')[0];
-  assert.match(title, /^[A-Z].* #Shorts #GTA6 #lirik$/);
+  assert.match(title, /^[A-Z][^#]*$/);
+  assert.match(youtube, /#gta6 #gtavi #lirik #twitch #gaming #shorts$/);
   // Three different openings, not one sentence three times.
   const openings = [tiktok, hook, title].map((t) => t.toLowerCase().slice(0, 30));
   assert.equal(new Set(openings).size, 3);
 });
 
-test("tags follow the clip's own game, and an unknown game gets none", () => {
+test("tags follow the clip's own game, and a game nobody wrote tags for gets its own name", () => {
   const fortnite = postPartsFor({ ...LIRIK, game: 'Fortnite' }, { caption: 'x 😂' }).platforms;
   assert.match(fortnite.tiktok, /#fortnite /);
   assert.ok(!/#gta/i.test(Object.values(fortnite).join(' ')));
-  assert.match(fortnite.youtube.split('\n')[0], /#Shorts #Fortnite/);
+  assert.doesNotMatch(fortnite.youtube.split('\n')[0], /#/);
+  assert.match(fortnite.youtube, /#fortnite/);
+  // Every category is watched now, so a game without an entry is still a game.
+  assert.match(postPartsFor({ ...LIRIK, game: 'VALORANT' }, { caption: 'x 😂' }).platforms.tiktok, /#valorant/);
   // The bug this must never bring back: a VALORANT clip tagged #gta6.
   for (const game of ['VALORANT', null, '']) {
     const all = Object.values(postPartsFor({ ...LIRIK, game }, { caption: 'x 😂' }).platforms).join(' ');
@@ -230,7 +234,7 @@ test("tags follow the clip's own game, and an unknown game gets none", () => {
   assert.ok(!/GTA|Fortnite/.test(postPartsFor({ ...LIRIK, game: null }, { caption: 'x' }).about));
 });
 
-test('a YouTube title never passes 100 characters, and keeps #Shorts', () => {
+test('a YouTube title never passes 100 characters, and carries no tags', () => {
   for (const broadcaster of ['x', 'averyveryveryverylongstreamername_official', 'a'.repeat(25)]) {
     for (const about of [
       'short',
@@ -238,18 +242,15 @@ test('a YouTube title never passes 100 characters, and keeps #Shorts', () => {
       'An enormously long description of what happened that goes on and on well past anything a title should hold in it',
       'Word'.repeat(60),
     ]) {
-      const title = youtubeTitle(about, { broadcaster, game: 'Grand Theft Auto VI' });
-      assert.ok(title.length <= YOUTUBE_TITLE_MAX, `${title.length}: ${title}`);
-      assert.match(title, /#Shorts #GTA6/);
+      for (const emoji of ['', '💀']) {
+        const title = youtubeTitle(about, { broadcaster, game: 'Grand Theft Auto VI' }, { emoji });
+        assert.ok(title.length <= YOUTUBE_TITLE_MAX, `${title.length}: ${title}`);
+        assert.doesNotMatch(title, /#/);
+        // The emoji is the last thing cut, because it is the last thing there.
+        if (emoji) assert.ok(title.endsWith(` ${emoji}`), title);
+      }
     }
   }
-  // The creator's tag goes when it would not fit; #Shorts never does.
-  const long = youtubeTitle('Things get tense for averyveryveryverylongstreamername_official in GTA 6 again and again', {
-    broadcaster: 'averyveryveryverylongstreamername_official',
-    game: 'Grand Theft Auto VI',
-  });
-  assert.ok(long.endsWith(' #Shorts #GTA6'));
-  assert.ok(!long.includes('#averyvery'));
 });
 
 test('descriptions in the avoid list are not repeated', () => {

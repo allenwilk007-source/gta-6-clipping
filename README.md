@@ -214,9 +214,12 @@ What lands there, measured on real runs against a live GTA stream:
 
 | | |
 | --- | --- |
-| video | 1080x1920 H.264, 30.0s: 25s before the reaction, 5s after |
+| video | 1080x1920 H.264. As long as the idea: a moment viewers clipped is cut to the start and end of the clip people watched most, 10-90s (`STORY_MIN_SECONDS`, `STORY_MAX_SECONDS`), with each edge moved to a sentence boundary; a story over the limit keeps its end. A moment only chat found is 30.0s: 25s before the reaction, 5s after. `STORY=off` makes everything 30s again |
 | look | the whole frame across the middle of a black canvas, the title in white directly on top of the picture, word-timed subtitles directly under it, then the credit (`SHORTS_STYLE=blur` for a blurred fill instead) |
-| games | Grand Theft Auto VI and Fortnite (`GAMES`), each with its own tags; a moment from any other game is not cut |
+| language | English only unless `LANGUAGES` says otherwise (`LANGUAGES=*` takes anything). Twitch's own language label on a clip or stream decides where there is one; for Kick, which has none, an obviously foreign title is refused before cutting and a cut whose speech the model cannot follow as English, or in which fewer than ten words were said, or whose transcript could not be made at all, is held back after (a real-life category is held to a lower bar, 0.5 in place of 0.6, because street audio is unclear in English too; some Spanish will get through at that bar). Applies to listed channels too |
+| popular only | when no channel list narrows it, a moment is cut only from a big channel: 5,000+ watching live on Twitch (`POPULAR_MIN_VIEWERS`) or 100,000+ followers on Kick (`POPULAR_MIN_KICK_FOLLOWERS`). A size that is not known counts as too small. A channel on your list is exempt; 0 turns either off |
+| Kick | off by default. `KICK=on` adds Kick's public list of most-watched clips as a second source: every category, read every five minutes, clips with 2,000+ views (`KICK_MIN_VIEWS`). Clips Kick marks mature are left out (`KICK_MATURE=on` lets them in), as are gambling and adult categories and titles that read as sexual, a slur, or harm to a real person; after cutting, the transcript is checked for slurs, sexual talk and wall-to-wall swearing. None of this looks at the picture — see `src/decency.js` for exactly what it can and cannot catch. A Kick short is cut from the end of the clip itself, credited "on Kick", and links to the clip. Kick clips are hours old by design, so the 20-minute freshness rule does not apply to them |
+| games | Grand Theft Auto VI and Fortnite (`GAMES`), each with its own tags; a moment from any other game is not cut. `GAMES=*` watches every category on Twitch instead: the 100 most-watched live streams on the site plus the channels on your list, asked about by channel rather than by category |
 | audio | AAC 48 kHz, normalised toward -14 LUFS. Measured -14.6 and -15.3: single-pass loudnorm lands a little under on a 30s clip, and both platforms re-normalise anyway |
 | post copy | caption, credit, a link to the exact second in the full stream, hashtags |
 | time | about 30s from detection to finished file |
@@ -250,7 +253,7 @@ bites it is the weaker moments that miss out:
 | rule | default | why |
 | --- | --- | --- |
 | one of your channels | the panel's list | it clips what you added and nothing else (with credentials, "every live channel in these games" lifts this) |
-| one of your games | `GAMES` | read off the VOD's chapters at the moment's own second; a moment whose game cannot be told is skipped, not guessed. The first live test without this cut World of Warcraft and tagged it #gta6 |
+| one of your games | `GAMES` | read off the VOD's chapters at the moment's own second; a moment whose game cannot be told is skipped, not guessed. The first live test without this cut World of Warcraft and tagged it #gta6. With `GAMES=*` there is no game to refuse, so this rule is off and each short is tagged with its own category's name |
 | has a VOD and a position | | otherwise there is nothing to cut |
 | state | `early,fresh` | a flooded moment is already on everyone's feed |
 | settled | 30s after the window ends | measured: a live recording held full, moving footage 15s behind the live edge |
@@ -330,13 +333,14 @@ buttons in the page copy the right one.
   so the description says what is known: a clip title a person wrote about
   the moment, used as it stands; otherwise who, the game, and what chat did.
   The streamer's own line stays as the hook.
-- **TikTok** leads with the hook, lower case, 80 characters, tags inline.
-  **Instagram** front-loads the first 125 characters, tags after a line break.
-  **YouTube** is a Title Case title with `#Shorts` and the game's tag, never
-  over 100 characters: the description is shortened, and the creator's tag
-  dropped, before `#Shorts` is.
+- **The YouTube title says who did what, where** — `NickEh30 Kills Sheep in
+  GTA 6 💀` — from the title a viewer typed on the clip, with at most one
+  emoji and no hashtags or quotation in it. Tags and the line the streamer
+  said go in the description. With no viewer title it asks (`What Is NickEh30
+  Doing in GTA 6?!`). Never over 100 characters.
 - **Tags follow the clip's own game**: `#gta6 #gtavi` or `#fortnite`, plus
-  `#<creator>`. A clip whose game can't be read gets no game tag at all.
+  `#<creator>`. Any other category is tagged with its own name (`#eldenring`).
+  A clip whose game can't be read gets no game tag at all.
 - `npm run recopy` rewrites the copy of every short already in `clips/ready`
   in this format, from what each one recorded about itself. Videos and
   `clips/rejected` are not touched; a short whose copy can't be rebuilt keeps

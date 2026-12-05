@@ -84,8 +84,7 @@ test('the YouTube title no longer reads "AutoClipper Highlight"', () => {
   const moment = at('AutoClipper Highlight');
   const title = youtubeTitle(describe(moment), moment);
   assert.doesNotMatch(title, /autoclipper/i);
-  assert.match(title, /#Shorts/);
-  assert.match(title, /#GTA6/);
+  assert.doesNotMatch(title, /#/, 'tags belong in the description');
 });
 
 test('the on-screen hook does not use the bot title either', () => {

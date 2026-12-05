@@ -36,6 +36,7 @@ connected accounts:
 | Instagram | The list of Facebook Pages the operator administers, and the id and username of the Instagram professional account linked to one of them | To know which account to post to. Instagram's API reaches a professional account through its linked Page; there is no other route that can post a file from this computer |
 | Instagram | — | With `instagram_content_publish`, it uploads a video as a Reel to that account, with a caption |
 | Twitch | Public stream and clip metadata, and public chat messages in public channels | To find moments worth clipping |
+| Kick | Only if you turn it on (`KICK=on`): Kick's public list of its most-watched clips, the public follower count of each channel on it, and the video of a clip the tool cuts from. Nothing is sent to Kick but the request itself; there is no Kick sign-in | To find moments worth clipping |
 
 It does **not** request access to anyone else's account, to direct messages,
 to contacts, to followers' identities, or to anything private.
@@ -56,15 +57,40 @@ no crash reporting, no advertising, and no third-party SDK of any kind.
 Data is not sold, rented, shared or disclosed to anyone, because there is
 nobody to disclose it to.
 
+### The website
+
+All of the above is about the software. The page you may have downloaded it
+from is a separate thing, hosted on GitHub Pages, and it deserves saying
+plainly rather than letting the paragraph above stand in for both.
+
+The page carries no analytics script, no tag manager, no advertising pixel and
+no cookie. Nothing on it reports your visit to anybody. The playable dashboard
+at `/demo/` is the same: it is the real dashboard running against invented data
+held in your own browser, it makes no request to any server, and there is no
+account behind it.
+
+What does happen is that GitHub serves the page, and counts what its own
+servers do, as any host does. From that the author can see aggregate figures:
+how many times a release file was downloaded, and how many people opened the
+repository page on github.com. Those are counts and nothing else — no identity,
+no path through the site, nothing tied to a person. What GitHub itself keeps is
+covered by GitHub's privacy policy, not this one.
+
+There is no figure for visits to the website, because getting one would mean
+putting a reporting script on the page. If that ever changes, this file changes
+first.
+
 The only network connections it makes are directly to the platforms named
 above and to the APIs it has been authorised to use. In full, that is:
 `twitch.tv` and its media hosts (`*.ttvnw.net`), `googleapis.com` and
 `accounts.google.com`, `tiktok.com`, and `facebook.com` and its Instagram
-endpoints.
+endpoints — and, only with `KICK=on`, `kick.com` and its clip host
+(`clips.kick.com`).
 
 Some of those are made on a timer rather than on a click: while it is watching,
 it polls Twitch for who is live, and while it is recording a channel it fetches
-that stream continuously. Nothing is sent anywhere by either.
+that stream continuously. With Kick turned on it also reads Kick's list of
+most-watched clips every few minutes. Nothing is sent anywhere by any of these.
 
 ## Access tokens
 

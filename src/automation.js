@@ -386,6 +386,7 @@ export class Automation {
     const everywhere = this.settings.scope === 'category' && this.feed.chatOnly === false;
     this.clipper.setChannels(everywhere ? [] : this.settings.channels);
     this.clipper.setGames?.(this.settings.games);
+    this.recorders?.setGames?.(this.settings.games);
     this.clipper.setMusic?.(this.settings.music);
   }
 
@@ -477,6 +478,7 @@ export class Automation {
       else this.feed.watchChannels = [...next.channels];
     }
     if (gamesChanged) {
+      this.recorders?.setGames?.(next.games);
       // The feed resolved these names to Twitch category ids once at startup and
       // then short-circuits, so without this it keeps polling the old ids while
       // the panel shows the new names.

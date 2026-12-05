@@ -131,7 +131,27 @@ export class Twitch {
     return res.data[0];
   }
 
-  /** Live channels in a category, most viewers first. */
+  /** These channels' live streams, whatever they are playing. Offline ones are simply absent. */
+  async streamsByLogin(logins = []) {
+    const out = [];
+    for (let i = 0; i < logins.length; i += 100) {
+      const page = await this.helix('/streams', { user_login: logins.slice(i, i + 100), first: 100 });
+      out.push(...(page.data || []));
+    }
+    return out;
+  }
+
+  /** Category names for ids, a hundred a request. Unknown ids are absent. */
+  async gamesByIds(ids = []) {
+    const out = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const page = await this.helix('/games', { id: ids.slice(i, i + 100) });
+      out.push(...(page.data || []));
+    }
+    return out;
+  }
+
+  /** Live channels in a category — or, with no category, on all of Twitch — most viewers first. */
   async liveStreams(gameId, max = 100) {
     const out = [];
     let cursor;
@@ -186,13 +206,15 @@ export class Twitch {
    * mean a truncated result drops the quietest clips first, so `truncated`
    * is surfaced rather than swallowed.
    */
-  async recentClips({ gameId, startedAt, endedAt, maxPages = 30 }) {
+  async recentClips({ gameId, broadcasterId, startedAt, endedAt, maxPages = 30 }) {
     const clips = [];
     let cursor;
     let pages = 0;
     while (pages < maxPages) {
       const page = await this.helix('/clips', {
-        game_id: gameId,
+        // One or the other: Twitch refuses a request that names both.
+        game_id: broadcasterId ? undefined : gameId,
+        broadcaster_id: broadcasterId,
         first: 100,
         started_at: startedAt,
         ended_at: endedAt,

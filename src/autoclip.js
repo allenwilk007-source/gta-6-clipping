@@ -7,8 +7,18 @@
 //
 //   * one of your channels — like a channel automation, it clips the channels
 //     you added and nothing else
+//   * the right language — English unless LANGUAGES says otherwise; Twitch's
+//     own label decides where there is one, the title where there is not
+//   * popular — when no channel list narrows it, only channels with a big live
+//     audience (Twitch) or a big following (Kick) are cut
 //   * a VOD and a position in it — without both there is nothing to cut
-//   * early or fresh only — a flooded moment is already on everyone's feed
+//   * any state — it used to be early or fresh only, on the reasoning that a
+//     moment several people have clipped is already on everyone's feed. That
+//     is true of a feed whose point is being first. Measured on 81,514
+//     moments, the ones that rule refused (three or more clips when first
+//     seen) were 5% of moments and 27% of all the views that followed, and a
+//     seven-clip moment was four times as likely to matter as a one-clip one.
+//     AUTOCLIP_STATES still narrows it for anyone who wants first over best.
 //   * settled — the end of the cut must be SETTLE seconds in the past, or the
 //     archive may not hold it yet. Measured on a live, still-recording
 //     archive: a cut ending 15s behind the live edge came back full length
@@ -30,8 +40,11 @@
 
 import { join, relative, resolve } from 'node:path';
 
-import { config, root } from './config.js';
+import { config, everyGame, root } from './config.js';
 import { enqueueClip } from './clipjobs.js';
+import { crowdPoints, titlePoints } from './evidence.js';
+import { languageVerdict, wantedLanguages } from './language.js';
+import { storyWindow } from './story.js';
 import { captionFor } from './shortform.js';
 
 const HOUR = 3_600_000;
@@ -51,7 +64,7 @@ export function autoclipConfig(source = process.env) {
     // of Warcraft and tagged it #gta6.
     games: [...config.games],
     minScore: num(source.AUTOCLIP_MIN_SCORE, 0),
-    states: String(source.AUTOCLIP_STATES ?? 'early,fresh')
+    states: String(source.AUTOCLIP_STATES ?? 'early,fresh,warm,flooded')
       .split(',')
       .map((state) => state.trim())
       .filter(Boolean),
@@ -73,6 +86,10 @@ export function autoclipConfig(source = process.env) {
     maxPerPoll: num(source.AUTOCLIP_MAX_PER_POLL, 4),
     settleSeconds: num(source.AUTOCLIP_SETTLE_SECONDS, 30),
     maxAgeMinutes: num(source.AUTOCLIP_MAX_AGE_MINUTES, 20),
+    kickMaxAgeHours: num(source.KICK_MAX_AGE_HOURS, 36),
+    languages: source.LANGUAGES !== undefined ? String(source.LANGUAGES).split(',').map((tag) => tag.trim().toLowerCase()).filter(Boolean) : [...config.languages],
+    minViewers: num(source.POPULAR_MIN_VIEWERS, config.popularMinViewers),
+    minKickFollowers: num(source.POPULAR_MIN_KICK_FOLLOWERS, config.popularMinKickFollowers),
     dedupeSeconds: num(source.AUTOCLIP_DEDUPE_SECONDS, 45),
     pre: config.clipPre,
     post: config.clipPost,
@@ -109,7 +126,11 @@ export function windowFor(moment, { pre, post } = {}) {
     typeof audio === 'number' &&
     Number.isFinite(audio) &&
     moment?.reactionOffsetSeconds === audio;
-  return fromAudio ? { ...AUDIO_WINDOW, source: 'audio' } : { pre, post, source: 'chat' };
+  if (fromAudio) return { ...AUDIO_WINDOW, source: 'audio' };
+  // A moment viewers clipped is cut to the length of what they clipped. One
+  // only chat found has no such thing to go by and keeps the fixed window.
+  const story = config.story ? storyWindow(moment, cutOffset(moment)) : null;
+  return story || { pre, post, source: 'chat' };
 }
 
 export function cutOffset(moment) {
@@ -161,6 +182,22 @@ const vodKey = (id) => String(id || '').replace(/^v/, '');
 const who = (name) => String(name || '').toLowerCase();
 
 /**
+ * Whether a moment is from somebody big enough to clip unasked.
+ *
+ * Twitch is judged on who is watching live, which is known for every channel
+ * the feed can see. Kick is judged on followers, because its clip list says
+ * nothing about a live audience. A size that is not known counts as too small:
+ * the rule is "only very popular people", and a channel nobody can vouch for
+ * is not that.
+ */
+export function popularEnough(moment, cfg) {
+  if (moment?.platform === 'kick') {
+    return !(cfg.minKickFollowers > 0) || Number(moment.followers) >= cfg.minKickFollowers;
+  }
+  return !(cfg.minViewers > 0) || Number(moment?.viewers) >= cfg.minViewers;
+}
+
+/**
  * Which moments to cut this poll. Pure, so every rule above is tested.
  *
  * `cuts` is what has already been cut: [{momentId, vodId, offsetSeconds,
@@ -179,9 +216,21 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
   const recent = cuts.filter((cut) => now - cut.at < HOUR);
   const ids = new Set(cuts.map((cut) => cut.momentId));
   const channels = new Set((cfg.channels || []).map(who));
-  const games = new Set((cfg.games || []).map(who));
+  // "Every game" is no filter at all: an empty set skips both game rules.
+  const games = new Set(everyGame(cfg.games || []) ? [] : (cfg.games || []).map(who));
+  const languages = wantedLanguages(cfg.languages || []);
 
-  const ranked = [...moments].sort((a, b) => (b.opportunity ?? 0) - (a.opportunity ?? 0));
+  // Best first, so that when a cap bites it is the weaker moments that lose
+  // out — and "best" is what viewers have already done with the moment, before
+  // it is what the feed thinks of it. Opportunity ranks what nobody else has
+  // yet, by dividing by how many clipped it; taken alone as the order to cut
+  // in, its top twentieth caught winners at 0.4x chance (evidence.js). It
+  // still orders the many moments with no views to tell them apart.
+  const ranked = [...moments].sort(
+    (a, b) =>
+      crowdPoints(b.clipViews) + titlePoints(b) - (crowdPoints(a.clipViews) + titlePoints(a)) ||
+      (b.opportunity ?? 0) - (a.opportunity ?? 0),
+  );
 
   for (const moment of ranked) {
     const offset = cutOffset(moment);
@@ -191,6 +240,12 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
     const capFull = takenRecently.length >= cfg.perHour;
 
     if (channels.size && !channels.has(momentLogin(moment))) skip('not-automated');
+    // With no list, anybody on the site can turn up here, so only the big
+    // ones are taken. A listed channel was chosen by name and is not asked.
+    else if (!channels.size && !popularEnough(moment, cfg)) skip('not-popular');
+    // Asked of every channel, listed or not: this is about who the shorts are
+    // for, not about who was chosen to watch.
+    else if (!languageVerdict(moment, languages).ok) skip('language');
     // Before the game rules: a channel with no recording has no chapters
     // either, and counting that as an unreadable game made a quiet stretch of
     // subscriber-only channels look like a broken collector. "unknown-game"
@@ -205,7 +260,10 @@ export function selectForAutoclip(moments, { now = Date.now(), cuts = [], cfg = 
     else if (!cfg.states.includes(moment.state)) skip('state');
     else if ((moment.opportunity ?? 0) < cfg.minScore) skip('score');
     else if (!Number.isFinite(reactedAt)) skip('no-time');
-    else if (now - reactedAt > cfg.maxAgeMinutes * 60_000) skip('stale');
+    // A Kick moment comes off a most-watched list, so it is hours old by the
+    // time anyone could know it was watched. The twenty-minute rule is about
+    // beating other clippers to a live moment and does not apply to it.
+    else if (now - reactedAt > (moment.platform === 'kick' ? cfg.kickMaxAgeHours * 60 : cfg.maxAgeMinutes) * 60_000) skip('stale');
     else if (now < reactedAt + (cfg.post + cfg.settleSeconds) * 1000) skip('settling');
     else if (
       ids.has(moment.id) ||
@@ -239,6 +297,9 @@ const snapshotOf = (moment) => ({
   source: moment.source,
   broadcaster: moment.broadcaster,
   vodId: moment.vodId,
+  platform: moment.platform || null,
+  language: moment.language || null,
+  link: moment.link || null,
   title: moment.title,
   game: moment.game || null,
   audioZ: Number.isFinite(moment.audioZ) ? moment.audioZ : null,
@@ -361,8 +422,9 @@ export class AutoClipper {
     return this.enqueue({
       live,
       vodId: moment.vodId,
+      url: moment.cutUrl || null,
       offsetSeconds: cut.offsetSeconds,
-      ...(({ pre, post }) => ({ pre, post }))(windowFor(moment, this.cfg)),
+      ...(({ pre, post, story = null }) => ({ pre, post, story }))(windowFor(moment, this.cfg)),
       broadcaster: moment.broadcaster,
       momentId: moment.id,
       dir: this.cfg.workDir,

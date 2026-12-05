@@ -33,6 +33,7 @@ const moment = (over = {}) => ({
   reactionOffsetSeconds: 1030,
   state: 'fresh',
   opportunity: 5,
+  viewers: 50_000,
   source: 'clips',
   title: 'he drove off the pier',
   firstClipAt: new Date(NOW - 120_000).toISOString(),
@@ -65,14 +66,84 @@ test('a moment someone else has had time to post is left alone', () => {
   assert.equal(skipped.stale, 1);
 });
 
-test('only early and fresh moments are cut', () => {
-  const { picks, skipped } = select([
-    moment({ id: 'a', state: 'flooded', vodId: 'v1' }),
-    moment({ id: 'b', state: 'warm', vodId: 'v2' }),
-    moment({ id: 'c', state: 'early', vodId: 'v3' }),
-  ]);
+test('a moment several people clipped is cut, not refused for being popular', () => {
+  // It used to be early and fresh only. The moments that rule refused were 5%
+  // of all moments and 27% of the views that followed.
+  const { picks } = select(
+    [
+      moment({ id: 'a', state: 'flooded', vodId: 'v1', broadcaster: 'a' }),
+      moment({ id: 'b', state: 'warm', vodId: 'v2', broadcaster: 'b' }),
+      moment({ id: 'c', state: 'early', vodId: 'v3' }),
+    ],
+    [],
+    { maxPerPoll: 3 },
+  );
+  assert.deepEqual(picks.map((m) => m.id).sort(), ['a', 'b', 'c']);
+});
+
+test('AUTOCLIP_STATES still narrows it to first-over-best', () => {
+  const { picks, skipped } = select(
+    [moment({ id: 'a', state: 'flooded', vodId: 'v1' }), moment({ id: 'c', state: 'early', vodId: 'v3' })],
+    [],
+    { states: autoclipConfig({ AUTOCLIP_STATES: 'early,fresh' }).states },
+  );
   assert.deepEqual(picks.map((m) => m.id), ['c']);
-  assert.equal(skipped.state, 2);
+  assert.equal(skipped.state, 1);
+});
+
+test('when a cap bites, the moment viewers already watched is the one kept', () => {
+  // Opportunity alone would cut `quiet` first: it divides by how many people
+  // clipped a moment, so the one nobody else has outranks the one that is
+  // provably landing. With one slot, that is the wrong one to spend it on.
+  const { picks, skipped } = select(
+    [
+      moment({ id: 'quiet', vodId: 'v1', broadcaster: 'a', opportunity: 9, clipViews: 0 }),
+      moment({ id: 'watched', vodId: 'v2', broadcaster: 'b', opportunity: 2, clipViews: 40 }),
+    ],
+    [],
+    { maxPerPoll: 1 },
+  );
+  assert.deepEqual(picks.map((m) => m.id), ['watched']);
+  assert.equal(skipped['poll-limit'], 1);
+});
+
+test('with no views to tell them apart, opportunity still decides the order', () => {
+  const { picks } = select(
+    [
+      moment({ id: 'low', vodId: 'v1', broadcaster: 'a', opportunity: 2 }),
+      moment({ id: 'high', vodId: 'v2', broadcaster: 'b', opportunity: 9 }),
+    ],
+    [],
+    { maxPerPoll: 1 },
+  );
+  assert.deepEqual(picks.map((m) => m.id), ['high']);
+});
+
+test('with no channel list, only a streamer with a big live audience is cut', () => {
+  const { picks, skipped } = select(
+    [
+      moment({ id: 'big', vodId: 'v1', broadcaster: 'a', viewers: 73_806 }),
+      moment({ id: 'small', vodId: 'v2', broadcaster: 'b', viewers: 412 }),
+      // Not live in anything the feed can see: nobody can say how big.
+      moment({ id: 'unknown', vodId: 'v3', broadcaster: 'c', viewers: null }),
+    ],
+    [],
+    { maxPerPoll: 5 },
+  );
+  assert.deepEqual(picks.map((m) => m.id), ['big']);
+  assert.equal(skipped['not-popular'], 2);
+});
+
+test('a channel on the list is cut at any size: it was chosen by name', () => {
+  const { picks } = select([moment({ id: 'small', broadcaster: 'tinychannel', viewers: 40 })], [], { channels: ['tinychannel'] });
+  assert.deepEqual(picks.map((m) => m.id), ['small']);
+});
+
+test('POPULAR_MIN_VIEWERS moves the floor, and 0 removes it', () => {
+  const small = [moment({ id: 'small', viewers: 412 })];
+  assert.equal(select(small, [], { minViewers: autoclipConfig({ POPULAR_MIN_VIEWERS: '400' }).minViewers }).picks.length, 1);
+  assert.equal(select(small, [], { minViewers: 0 }).picks.length, 1);
+  assert.equal(autoclipConfig({}).minViewers, 5000);
 });
 
 test('a moment needs a VOD and a position in it', () => {
